@@ -28,11 +28,14 @@ Apple Silicon Mac (`Apple M4 Max`, 16코어, `128 GB` RAM) 위에서 **클라우
 
 ## 2. 문서 체계
 
-1. **[00. 인프라 인수인계 & 운영 가이드](./docs/00-handover-guide.md)** — **Bottom-Up 마스터 가이드** (L0→L6 계층 해설, VM별 스펙·상주 스택·정의 파일 매핑, 기술스택 역할 총람, `make doctor -> make up`, 재부팅 복구, Vault SSH CA, 접속 치트시트)
+1. **[00. 인프라 인수인계 & 운영 가이드](./docs/00-handover-guide.md)** — **Bottom-Up 마스터 가이드** (L0→L6 계층 해설, VM별 스펙·상주 스택·정의 파일 매핑, 기술스택 역할 총람, `make doctor -> make up`, 재부팅·시계 복구, Vault SSH CA, 접속 치트시트)
 2. **[01. 아키텍처 및 기술 스택 선정 근거 (ADR)](./docs/01-architecture-and-stack-adr.md)** — 계층별 기술 스택 선택 이유, 대안 비교(Tart, SeaweedFS, Zot, `k6`, Vault SSH CA, Kyverno CEL), AWS EKS Cloud Parity 매핑
 3. **[02. Demo 실행 가이드 (Runbook)](./docs/02-demo-runbook.md)** — `make up` 구축, **6대 실전 장애·배포·보안·복구·SSH CA 데모**, `k6` 부하, 관측성 API 조회 절차
-4. **[03. 트러블슈팅 & 버그 로그](./docs/03-troubleshooting-buglog.md)** — 구축·콜드 부팅 복구·SSH CA 검증 중 실제로 만나 해결한 **25건**의 버그·환경 제약 전수 기록
+4. **[03. 트러블슈팅 & 버그 로그](./docs/03-troubleshooting-buglog.md)** — 구축·콜드 부팅 복구·SSH CA·Mac 절전 시계 동기화까지 실제로 만나 해결한 **26건**의 버그·환경 제약 전수 기록
 5. **[04. 실측 검증 & 실시간 웹 UI·CLI 캡처 증빙](./docs/04-verification-evidence.md)** — `make reconcile` → `Demo 1`~`Demo 6` → `k6` 부하 → **8개 웹 UI 브라우저 실물 캡처 + 8개 CLI 실행 캡처** 전수 모음 ([docs/captures/](./docs/captures/))
+6. **[05. 기술스택별 사용 의도 · 역할 · 운영 영향 총람](./docs/05-tech-stack-adoption-and-roles.md)** — L0~L6 전 기술스택 각각의 도입 의도, 핵심 역할, 대안 비교, 포트·정의 위치, 장애 시 영향
+7. **[06. 외부 요청 스트림 & 현재 시스템 심층 검토](./docs/06-request-stream-and-system-review.md)** — 외부 HTTP 요청 데이터·4갈래 관측성·제어평면·SSH 스트림 추적 + `2026-11-28` 실측 헬스체크 및 구조적 개선 백로그(`P0~P2`)
+8. **[07. 아키텍처 관점 Q&A · 시스템 검토 요약 & SRE GameDay 로드맵](./docs/07-architecture-qa-and-gameday-roadmap.md)** — 세션 작업 타임라인, 개발자 vs 시스템·옵스 2관점·3도메인 구조 Q&A, 외부 요청·시스템 약점 요약, 대규모 복합 장애 5대 GameDay 실험 설계
 
 ---
 
@@ -64,7 +67,7 @@ make ssh VM=macprod-wk-1
 
 # 6) 일상 운영 (안전 정지 & Mac 재부팅 복구 & 파기)
 make stop           # K8s VM 먼저 정지 -> ops Flush -> 안전 종료
-make reconcile      # Mac 재부팅/DHCP IP 드리프트·Vault Unseal·S3·SSH CA 복구 멱등 치유
+make reconcile      # Mac 재부팅·절전 후 DHCP IP·chrony 시계·Vault Unseal·S3·SSH CA 복구 멱등 치유
 make destroy        # macprod-* VM 및 로컬 런타임 상태 삭제
 ```
 
@@ -73,7 +76,7 @@ make destroy        # macprod-* VM 및 로컬 런타임 상태 삭제
 ## 4. 실측 검증 요약 (Apple M4 Max `128 GB` 기준 · [실물 캡처 모음](./docs/04-verification-evidence.md))
 
 * **ArgoCD 애플리케이션 (`14/14` `Synced / Healthy`)**: `cert-manager`, `external-secrets`, `kyverno`, `cloudnative-pg`, `cnpg-cluster`, `velero`, `kube-prometheus-stack`, `loki`, `promtail`, `tempo`, `otel-collector`, `platform-configs`, `order-service`, `macprod-root`
-* **콜드 재부팅 복구 검증 (`make stop && make reconcile`)**: 7개 VM 순차 정지/Flush 후 재기동 시 Vault 자동 Unseal(`sealed: false`), SeaweedFS S3 무결성(`empty_sdx=0`), 전 파드 `Ready`(`non_ready=0`), `order-service` `HTTP 200` 확인
+* **콜드 재부팅·시계 복구 검증 (`make stop && make reconcile`)**: 7개 VM 순차 정지/Flush 후 재기동 시 `chrony makestep 1.0 -1` 전 VM 시각 오차 `< 1ms` 동기화, Vault 자동 Unseal(`sealed: false`), SeaweedFS S3 무결성(`empty_sdx=0`), `85/85` 파드 `Ready`(`non_ready=0`), `order-service` `/healthz` `HTTP 200` 확인
 * **Zero-Trust SSH (`Demo 6`)**: `PasswordAuthentication no` + `authorized_keys` 미등록 일회용 키 차단 후 Vault `ssh-client-signer/sign/macprod-admin` 5분 단기 인증서(`ed25519` CA)만으로 `macprod-wk-1`, `macprod-cp-1`, `macprod-ops` 로그인 성공 확인
 * **3-Master HA 내성 (`Demo 1`)**: `macprod-cp-2` 강제 정지 시 `/healthz` 40회 프로브 중 장애 감지 2초(`Non-200=2`) 외 `200 OK=38` 유지, 쓰기 쿼럼 정상, `69 MB` `etcd` 스냅샷 S3 업로드 완료
 * **카나리 자동 롤백 (`Demo 2`)**: `v2.0.0-bad` (`75%` 5xx) 푸시 → `AnalysisRun` 실패 감지 후 즉시 `RolloutAborted` + Gateway `100/0` 복귀 + Git Revert 자동 수렴

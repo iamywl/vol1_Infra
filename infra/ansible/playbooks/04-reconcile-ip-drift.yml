@@ -19,6 +19,27 @@
           {{ wk.ip }} {{ wk.name }}
           {% endfor %}
 
+    - name: Configure chrony makestep for Mac sleep/wake recovery
+      ansible.builtin.copy:
+        dest: /etc/chrony/conf.d/10-macprod-makestep.conf
+        mode: "0644"
+        content: |
+          # Step guest clock unconditionally after Mac host sleep/wake pauses Tart VMs
+          makestep 1.0 -1
+      register: chrony_makestep_cfg
+
+    - name: Restart chrony if makestep config changed
+      ansible.builtin.systemd:
+        name: chrony
+        enabled: true
+        state: restarted
+      when: chrony_makestep_cfg.changed
+
+    - name: Step guest clock immediately after wake/boot
+      ansible.builtin.command: chronyc -a makestep
+      changed_when: false
+      failed_when: false
+
 - name: Reconcile HAProxy, Vault api_addr, and unseal state on ops node
   hosts: ops
   become: true

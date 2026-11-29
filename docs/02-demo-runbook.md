@@ -1,6 +1,8 @@
 # 02. Demo 실행 가이드 (Runbook)
 
-본 문서는 `Prod-in-a-Mac` 전체 스택을 처음부터 구축(Zero-to-Ready)하고, 데브옵스 핵심 역량 5가지(3-Master HA, GitOps 카나리 자동 롤백, PostgreSQL HA Failover & S3 백업, Vault/Kyverno 보안 통제, Velero DR 및 관측성·부하 검증)를 시연하는 절차를 다룬다.
+본 문서는 `Prod-in-a-Mac` 전체 스택을 처음부터 구축(Zero-to-Ready)하고, 데브옵스 핵심 역량 6가지(3-Master HA, GitOps 카나리 자동 롤백, PostgreSQL HA Failover & S3 백업, Vault/Kyverno 보안 통제, Velero DR, Vault SSH CA Zero-Trust 접속 및 관측성·부하 검증)를 시연하는 절차를 다룬다.
+
+> 실측 실행 화면 및 8종 웹 UI·8종 CLI 검증 캡처는 [04. 실측 검증 & 캡처 증빙](./04-verification-evidence.md)에서 확인할 수 있다.
 
 ---
 
@@ -58,10 +60,10 @@ KUBECONFIG=.kube/config kubectl -n argocd get secret argocd-initial-admin-secret
 
 ---
 
-## 2. 5대 핵심 데모 시나리오
+## 2. 6대 핵심 데모 시나리오
 
 ### Demo 1 — 3-Master HA Control Plane 장애 무중단 & `etcd` S3 백업 (`make demo-ha`)
-- **검증 내용**: `macprod-cp-2` VM을 강제 종료(`tart stop`)하는 동안 `HAProxy`의 1~2초 헬스체크 전환과 `2/3 etcd` Raft 쿼럼 유지로 Kubernetes API 쓰기(`ConfigMap` 생성/삭제)가 정상 동작함을 확인하고, `etcd` 스냅샷(`~62 MB`)을 `SeaweedFS S3`에 백업한 뒤 노드를 재기동해 복귀시킨다.
+- **검증 내용**: `macprod-cp-2` VM을 강제 종료(`tart stop`)하는 동안 `HAProxy`의 1~2초 헬스체크 전환과 `2/3 etcd` Raft 쿼럼 유지로 Kubernetes API 쓰기(`ConfigMap` 생성/삭제)가 정상 동작함을 확인하고, `etcd` 스냅샷(`62~69 MB`)을 `SeaweedFS S3`에 백업한 뒤 노드를 재기동해 복귀시킨다.
 - **실행**:
   ```bash
   make demo-ha
@@ -82,7 +84,7 @@ KUBECONFIG=.kube/config kubectl -n argocd get secret argocd-initial-admin-secret
   ```bash
   make demo-db
   ```
-- **확인 포인트**: 승격 RTO(약 `24s` 내외), 센티넬 행 보존 확인, `backups.postgresql.cnpg.io` `completed`.
+- **확인 포인트**: 승격 RTO(`4~24s` 실측), 센티넬 행 보존 확인, `backups.postgresql.cnpg.io` `completed`.
 
 ### Demo 4 — Vault → ESO 동적 시크릿 회전 & Kyverno CEL 정책 차단 (`make demo-security`)
 - **검증 내용**:
@@ -125,7 +127,7 @@ KUBECONFIG=.kube/config kubectl -n argocd get secret argocd-initial-admin-secret
 OPS_IP=$(cat .runtime/vm-ips/macprod-ops.ip)
 scp -i ~/.ssh/macprod_ed25519 tests/k6/canary-load.js "admin@${OPS_IP}:/tmp/canary-load.js"
 ssh -i ~/.ssh/macprod_ed25519 "admin@${OPS_IP}" \
-  "BASE_URL=http://127.0.0.1 HOST_HEADER=order.macprod.internal k6 run /tmp/canary-load.js"
+  "k6 run -e BASE_URL=http://127.0.0.1 -e HOST_HEADER=order.macprod.internal /tmp/canary-load.js"
 ```
 
 ### Prometheus · Loki · Tempo 수집 확인

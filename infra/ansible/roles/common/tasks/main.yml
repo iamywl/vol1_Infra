@@ -60,11 +60,25 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Configure chrony makestep for Mac sleep/wake recovery
+  ansible.builtin.copy:
+    dest: /etc/chrony/conf.d/10-macprod-makestep.conf
+    mode: "0644"
+    content: |
+      # Step guest clock unconditionally after Mac host sleep/wake pauses Tart VMs
+      makestep 1.0 -1
+  register: chrony_makestep_cfg
+
 - name: Ensure chrony time sync is active
   ansible.builtin.systemd:
     name: chrony
     enabled: true
-    state: started
+    state: "{{ 'restarted' if chrony_makestep_cfg.changed else 'started' }}"
+
+- name: Force chrony clock step synchronization
+  ansible.builtin.command: chronyc -a makestep
+  changed_when: false
+  failed_when: false
 
 - name: Disable unattended-upgrades and apt-daily timers on K8s/ops VMs
   ansible.builtin.systemd:

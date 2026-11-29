@@ -2,7 +2,7 @@
 
 본 문서는 `Apple M4 Max` (`16코어`, `128 GB` 통합 메모리, `macOS 15.7.4`) 환경에 구축한 **안 A: 단일 HA 코어 (`Prod-in-a-Mac`)** 아키텍처를 **최하위 하드웨어(L0)부터 상위 플랫폼 서비스(L6)까지 Bottom-Up 계층 순서**로 정리하고, 각 기술 스택의 선정 이유, 포기한 대안, 그리고 실무 클라우드(AWS EKS)와의 매핑(Cloud Parity)을 기록한다.
 
-> 각 계층을 PPT `16:9` 슬라이드로 분할한 아키텍처 덱은 [00-handover-guide.md](./00-handover-guide.md) 및 [docs/diagrams/](./diagrams/)에서 확인할 수 있다.
+> 각 계층을 PPT `16:9` 슬라이드로 분할한 아키텍처 덱은 [00-handover-guide.md](./00-handover-guide.md) 및 [docs/diagrams/](./diagrams/)에서, 개별 스택의 상세 도입 의도·역할·장애 영향은 [05-tech-stack-adoption-and-roles.md](./05-tech-stack-adoption-and-roles.md)에서, 외부 요청 스트림 및 시스템 심층 검토는 [06-request-stream-and-system-review.md](./06-request-stream-and-system-review.md)에서 확인할 수 있다.
 
 ---
 
@@ -34,7 +34,7 @@
 | 구분 | 선정 스택 | 검토한 대안 (미채택 사유) | Cloud Parity (AWS) |
 |---|---|---|---|
 | 하이퍼바이저 (L1) | **Tart `v2.31.0` (`Apple Virtualization.framework`)** | `Docker Desktop / Kind`(다중 `etcd` 커널/VM 장애 재현 불가), `UTM / QEMU`(소프트웨어 에뮬레이션 및 Terraform/CLI 자동화 불편) | EC2 하이퍼바이저 (Nitro) |
-| 게스트 OS (L2) | **Ubuntu `24.04.4 LTS` ARM64 (`linux 6.17`)** | `Talos Linux`(불변 OS로 깔끔하나 `systemd`·`containerd`·`kubeadm`·`sshd` 내부 트러블슈팅 역량 습득에 비해 블랙박스) | Amazon Linux 2023 ARM64 |
+| 게스트 OS (L2) | **Ubuntu `24.04.4 LTS` ARM64 (`linux 6.17` / `7.0`)** | `Talos Linux`(불변 OS로 깔끔하나 `systemd`·`containerd`·`kubeadm`·`sshd` 내부 트러블슈팅 역량 습득에 비해 블랙박스) | Amazon Linux 2023 ARM64 |
 | 프로비저닝 & 구성관리 | **Terraform `v1.5.7` + Ansible `2.18.14`** | 단일 `Bash` 스크립트(멱등성 부족·상태 추적 불가), `Pulumi`(인프라 표준 HCL 범용성 유지) | Terraform EKS + UserData |
 
 * **하이퍼바이저(`Tart`) 선정 및 격리 설계**: Mac 커널의 Apple HVF 가속을 직접 쓰는 `Tart`를 통해 `128 GB` 호스트 중 `48 GB`만 쓰면서도 독립 리눅스 커널 7대를 네이티브 속도로 구동한다. `local-m4`와 `ops-vm-ctl.sh`는 [cluster.yaml](../infra/config/cluster.yaml)의 `macprod-*` 7대만 제어하도록 엄격히 한정했다.
@@ -54,7 +54,7 @@
 
 * **SeaweedFS S3 통합 검증**: 단일 컨테이너에서 `terraform-state`(Terraform S3 백엔드 + `etcd` 스냅샷), `cnpg-backups`(CloudNativePG WAL/Basebackup), `velero-backups`(Velero Kopia 백업), `loki-chunks` 및 `:8888/assets/`(`argo-rollouts` 플러그인 캐시)를 모두 처리한다. 콜드 종료 시 `0바이트 .sdx` 잔류 방어를 위해 `stop-all` 순차 Flush와 기동 전 `.sdx` 자가치유를 적용했다(`Bug #22`).
 * **`k6 v2.4.0` 선정 및 `macprod-ops` 외부 배치 근거**:
-  1. **ARM64 단일 바이너리 경량성**: [ops-stack/tasks/main.yml](../infra/ansible/roles/ops-stack/tasks/main.yml#L129-L138)에서 `/usr/local/bin/k6` Go 바이너리 1개로 설치해 `macprod-ops` (`2C / 6 GB`)에서도 JVM 부담 없이 `30 VUs` (`3,067 req`, `67.95 req/s`) 부하를 생성한다.
+  1. **ARM64 단일 바이너리 경량성**: [ops-stack/tasks/main.yml](../infra/ansible/roles/ops-stack/tasks/main.yml#L129-L138)에서 `/usr/local/bin/k6` Go 바이너리 1개로 설치해 `macprod-ops` (`2C / 6 GB`)에서도 JVM 부담 없이 `30 VUs` (`3,796 req`, `83.77 req/s`, `p(95)=297.35ms`, 실패율 `0.00%`) 부하를 생성한다.
   2. **Load Testing as Code & SLO 게이트**: [canary-load.js](../tests/k6/canary-load.js#L4-L14)에서 `stages`(`10s→15 VU`, `25s→30 VU`, `10s→0`), `POST` 25% 혼합, `http_req_failed < 5%`, `p(95) < 500ms` 임계치를 Git으로 버전 관리한다.
   3. **외부 Bastion 배치**: 워커 내부 파드 실행 시 측정 대상과 CPU·네트워크를 경합하므로, `macprod-ops`에서 `BASE_URL=http://127.0.0.1` · `HOST_HEADER=order.macprod.internal`로 `HAProxy → Cilium Envoy → order-service → CNPG → LGTM+OTel` 전체 경로를 종단 검증한다.
 

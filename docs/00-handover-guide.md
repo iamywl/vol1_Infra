@@ -107,7 +107,7 @@ KUBECONFIG=.kube/config kubectl -n argocd get applications
 | **상태 점검** | `make status` | `tart` VM 7대 상태/IP + `kubectl get nodes` + `kubectl get pods -A` 출력 |
 | **SSH CA 단기 인증서 접속** | `make ssh-cert` / `make ssh VM=<이름>` | Vault `ssh-client-signer`로 `macprod_user_ed25519-cert.pub`(기본 `1h`, 최대 `8h`) 서명 발급 및 `.runtime/ssh/config` 최신화 → 만료 시 자동 재발급 후 접속 |
 | **안전 종료 (작업 마감)** | `make stop` | Worker/CP VM 먼저 정지 후 `macprod-ops` Docker Compose를 25초 유예로 Flush 종료하고 마지막에 `macprod-ops` 정지 |
-| **재기동 & IP 드리프트 복구** | `make reconcile` | 7대 부팅 & SSH 대기 → IP 인벤토리 갱신 → `/etc/hosts`, HAProxy, Vault HCL·K8s Auth, API SAN, `Zot certs.d`, `.kube/config`, `CoreDNS`, `Cilium`, Vault Auto-Unseal, SeaweedFS `.sdx` 치유, `/readyz` 대기, `05-configure-ssh-ca.yml` 동기화 |
+| **재기동 & IP 드리프트 복구** | `make reconcile` | 7대 부팅 & SSH 대기 → IP 인벤토리 갱신 → `/etc/hosts`, `chrony makestep 1.0 -1` 시각 보정, HAProxy, Vault HCL·K8s Auth, API SAN, `Zot certs.d`, `.kube/config`, `CoreDNS`, `Cilium`, Vault Auto-Unseal, SeaweedFS `.sdx` 치유, `/readyz` 대기, `05-configure-ssh-ca.yml` 동기화 |
 | **전체 환경 파기** | `make destroy` | Layer-1 Terraform으로 `macprod-*` 7개 VM 삭제 및 `.runtime`, `.kube` 정리 |
 
 ---
@@ -158,7 +158,7 @@ KUBECONFIG=.kube/config kubectl -n argocd get applications
 | **L4** | **Cilium 1.20.5 + Hubble UI** | `kube-proxy`를 대체하는 eBPF 커널 네트워크(Pod CIDR `10.244.0.0/16`) 및 L3/L4/L7 트래픽 가시화(`hubble.macprod.internal`) | 전 K8s 노드 / [install-core.sh](../platform/bootstrap/install-core.sh) |
 | **L4** | **Gateway API v1.6.3 + Envoy** | 워커 전용(`worker=true`) `hostNetwork :30080` 바인딩 L7 게이트웨이. `*.macprod.internal` 라우팅 및 카나리 트래픽 분할 | `wk-1..3` / [cilium-gateway.yaml](../platform/bootstrap/cilium-gateway.yaml) |
 | **L4** | **CoreDNS · cert-manager · local-path** | `*.macprod.internal` 동적 DNS(`ops_ip`), TLS 인증서 자동 발급(`v1.21.3`), 워커 로컬 RWO 스토리지(`v0.0.31`) 동적 프로비저닝 | K8s 내부 / [install-core.sh](../platform/bootstrap/install-core.sh), [01-cert-manager.yaml](../platform/gitops/apps/01-cert-manager.yaml) |
-| **L3~L6** | **Grafana k6 v2.4.0** | `macprod-ops` Bastion에서 HAProxy `:80` 경유 실트래픽 부하(`30 VU · 3,067 req`) 및 카나리 오류 시나리오 검증 | `macprod-ops` / [canary-load.js](../tests/k6/canary-load.js) |
+| **L3~L6** | **Grafana k6 v2.4.0** | `macprod-ops` Bastion에서 HAProxy `:80` 경유 실트래픽 부하(`30 VU · 3,796 req`) 및 카나리 오류 시나리오 검증 | `macprod-ops` / [canary-load.js](../tests/k6/canary-load.js) |
 
 ![Fig. 6 - Tech Stack Role Catalog 2/2 (L5 to L6)](./diagrams/slide-06-tech-stack-roles-platform-app.png)
 
@@ -216,15 +216,15 @@ OPS_IP=$(cat .runtime/vm-ips/macprod-ops.ip)
 ## 6. 6대 검증 데모 & 장애 진단 치트시트
 
 ```bash
-make demo-ha        # Demo 1: cp-2 강제 중지 무중단 & 62MB etcd S3 백업
+make demo-ha        # Demo 1: cp-2 강제 중지 무중단 & 62~69MB etcd S3 백업
 make demo-canary    # Demo 2: v2.0.0-bad 75% 5xx 푸시 -> Prom 감지 자동 롤백 & Revert 복구
-make demo-db        # Demo 3: PG Primary 강제 삭제 -> Standby 승격(RTO ~24s) & S3 백업
+make demo-db        # Demo 3: PG Primary 강제 삭제 -> Standby 승격(RTO 4~24s) & S3 백업
 make demo-security  # Demo 4: Vault->ESO 시크릿 회전(v1->v2) & Kyverno :latest/PrivEsc 차단
 make demo-velero    # Demo 5: dr-drill 네임스페이스+PVC 백업 -> 삭제 -> S3 복구
 make demo-ssh       # Demo 6: Vault SSH CA 5분 단기 인증서 발급 & 비등록 키·패스워드 인증 차단 검증
 ```
 
-* 세부 실행 절차는 [02. Demo 실행 가이드 (Runbook)](./02-demo-runbook.md), 스택 선택 이유는 [01. 아키텍처 및 기술 스택 선정 근거 (ADR)](./01-architecture-and-stack-adr.md), 실측 해결된 `25건`의 버그는 [03. 트러블슈팅 & 버그 로그](./03-troubleshooting-buglog.md), 실시간 웹 UI·CLI 캡처 증빙 16종은 [04. 실측 검증 & 캡처 증빙](./04-verification-evidence.md)을 참고한다.
+* 세부 실행 절차는 [02. Demo 실행 가이드 (Runbook)](./02-demo-runbook.md), 스택 선택 이유는 [01. 아키텍처 및 기술 스택 선정 근거 (ADR)](./01-architecture-and-stack-adr.md), 스택별 도입 의도·역할·장애 영향은 [05. 기술스택별 사용 의도·역할 총람](./05-tech-stack-adoption-and-roles.md), 외부 요청 스트림 및 시스템 심층 검토는 [06. 외부 요청 스트림 & 현재 시스템 검토](./06-request-stream-and-system-review.md), 아키텍처 관점 Q&A(개발자 vs 시스템·옵스) 및 대규모 장애 GameDay 로드맵은 [07. 아키텍처 관점 Q&A & SRE GameDay 로드맵](./07-architecture-qa-and-gameday-roadmap.md), 실측 해결된 `26건`의 버그는 [03. 트러블슈팅 & 버그 로그](./03-troubleshooting-buglog.md), 실시간 웹 UI·CLI 캡처 증빙 16종은 [04. 실측 검증 & 캡처 증빙](./04-verification-evidence.md)을 참고한다.
 
 1. **재부팅 직후 `kubectl` 연결 실패 / VM 접속 불가** → `make reconcile` 실행.
 2. **`ExternalSecret` 오류 / SSH 인증서 서명 실패** → Vault `sealed` 여부 확인 (`curl -s http://$(cat .runtime/vm-ips/macprod-ops.ip):8200/v1/sys/health | jq '{initialized, sealed}'`) 후 `make reconcile`.

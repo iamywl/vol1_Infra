@@ -213,9 +213,12 @@ EOF
 hostname: ${vm}
 manage_etc_hosts: false
 ssh_pwauth: true
+groups:
+  - ${ssh_user}
 users:
   - default
   - name: ${ssh_user}
+    primary_group: ${ssh_user}
     groups: [sudo, adm]
     shell: /bin/bash
     sudo: ALL=(ALL) NOPASSWD:ALL
@@ -223,6 +226,8 @@ users:
     plain_text_passwd: ${ssh_pass}
     ssh_authorized_keys:
       - ${pub_key}
+ssh_authorized_keys:
+  - ${pub_key}
 chpasswd:
   expire: false
 growpart:

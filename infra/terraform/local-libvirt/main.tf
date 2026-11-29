@@ -28,6 +28,7 @@ resource "null_resource" "ssh_keypair" {
   }
 
   provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
     command = <<-EOT
       set -euo pipefail
       mkdir -p "$(dirname "${local.ssh_key_path}")" "${local.runtime_dir}/vm-ips"
@@ -51,6 +52,7 @@ resource "null_resource" "libvirt_network" {
   }
 
   provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
     command = <<-EOT
       set -euo pipefail
       "${self.triggers.project_root}/scripts/ops-vm-ctl.sh" ensure-network
@@ -69,6 +71,7 @@ resource "null_resource" "base_image" {
   }
 
   provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
     command = <<-EOT
       set -euo pipefail
       "${self.triggers.project_root}/scripts/ops-vm-ctl.sh" ensure-base-image
@@ -91,6 +94,7 @@ resource "null_resource" "vm_create" {
   }
 
   provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
     command = <<-EOT
       set -euo pipefail
       "${self.triggers.project_root}/scripts/ops-vm-ctl.sh" create-vm "${self.triggers.vm_name}"
@@ -98,7 +102,8 @@ resource "null_resource" "vm_create" {
   }
 
   provisioner "local-exec" {
-    when    = destroy
+    when        = destroy
+    interpreter = ["bash", "-c"]
     command = <<-EOT
       "${self.triggers.project_root}/scripts/ops-vm-ctl.sh" destroy-vm "${self.triggers.vm_name}" || true
     EOT
@@ -119,6 +124,7 @@ resource "null_resource" "vm_boot_and_ssh" {
   }
 
   provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
     command = <<-EOT
       set -euo pipefail
       "${self.triggers.project_root}/scripts/ops-vm-ctl.sh" ensure-vm "${self.triggers.vm_name}" "${self.triggers.ssh_user}" "${self.triggers.ssh_pass}" "${self.triggers.ssh_key_path}"

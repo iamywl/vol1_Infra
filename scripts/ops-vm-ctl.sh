@@ -138,8 +138,13 @@ ensure_base_image() {
   base_name="$(lv_val base_image_name)"
   base_path="${pool_dir}/base/${base_name}"
 
-  vctl_sudo mkdir -p "${pool_dir}/base"
+  vctl_sudo mkdir -p "${pool_dir}/base" /root/.cache/virt-manager
   vctl_sudo chmod 0755 "$pool_dir" "${pool_dir}/base"
+  if ! vctl_virsh pool-info macprod >/dev/null 2>&1; then
+    vctl_virsh pool-define-as macprod dir --target "$pool_dir" >/dev/null 2>&1 || true
+  fi
+  vctl_virsh pool-autostart macprod >/dev/null 2>&1 || true
+  vctl_virsh pool-start macprod >/dev/null 2>&1 || true
   if [[ ! -s "$base_path" ]]; then
     echo "[vm-ctl] Downloading Ubuntu base image -> $base_path ..."
     vctl_sudo curl -fSL "$base_url" -o "${base_path}.part"
@@ -243,7 +248,7 @@ EOF
   fi
 
   echo "[vm-ctl] Creating KVM VM $vm (${cpu} vCPU, ${memory} MiB, ${disk_gb}G, MAC ${mac})..."
-  vctl_sudo virt-install \
+  vctl_sudo env "XDG_CACHE_HOME=/tmp/virt-cache-${vm}" virt-install \
     --connect "$LV_URI" \
     --name "$vm" \
     --virt-type kvm \

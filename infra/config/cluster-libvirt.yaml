@@ -1,0 +1,106 @@
+# Single Source of Truth (SSOT) for Option B: Prod-in-Ubuntu (KVM/libvirt x86_64)
+project: macprod
+domain: macprod.internal
+hypervisor: libvirt
+base_image: ubuntu-24.04-server-cloudimg-amd64.img
+
+libvirt:
+  uri: qemu:///system
+  network: macprod-net
+  bridge: virbr-macprod
+  gateway: 192.168.67.1
+  netmask: 255.255.255.0
+  dhcp_start: 192.168.67.100
+  dhcp_end: 192.168.67.200
+  pool_dir: /var/lib/libvirt/images/macprod
+  base_image_url: https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+  base_image_name: ubuntu-24.04-server-cloudimg-amd64.img
+
+ssh:
+  user: admin
+  default_password: admin
+  private_key_path: ~/.ssh/macprod_ed25519
+
+kubernetes:
+  version: "1.32"
+  pod_cidr: "10.244.0.0/16"
+  service_cidr: "10.96.0.0/12"
+  api_port: 6443
+
+versions:
+  cilium: "1.20.5"
+  gateway_api: "v1.6.3"
+  argocd_chart: "10.18.2"
+  argo_rollouts_chart: "2.43.12"
+  argo_rollouts_gwapi_plugin: "v0.18.0"
+  cert_manager_chart: "v1.21.3"
+  external_secrets_chart: "2.15.0"
+  kyverno_chart: "3.10.0"
+  cnpg_chart: "0.29.2"
+  velero_chart: "12.2.5"
+  kube_prometheus_stack_chart: "93.9.0"
+  loki_chart: "7.7.0"
+  promtail_chart: "6.17.1"
+  tempo_chart: "1.24.4"
+  otel_collector_chart: "0.182.0"
+  local_path_provisioner: "v0.0.31"
+  seaweedfs_image: "chrislusf/seaweedfs:4.55"
+  zot_image: "ghcr.io/project-zot/zot:v2.1.2"
+  gitea_image: "gitea/gitea:1.22"
+  vault_image: "hashicorp/vault:1.18.3"
+  haproxy_image: "haproxy:3.0-alpine"
+
+# Sized for 31 GiB host RAM + KSM (total VM allocation: 14 vCPU / 25.5 GiB RAM / 235 GB sparse NVMe)
+nodes:
+  - name: macprod-ops
+    role: ops
+    cpu: 2
+    memory: 3072
+    disk_gb: 35
+    ip: 192.168.67.10
+    mac: "52:54:00:67:00:10"
+  - name: macprod-cp-1
+    role: control_plane
+    bootstrap: true
+    cpu: 2
+    memory: 2560
+    disk_gb: 30
+    ip: 192.168.67.11
+    mac: "52:54:00:67:00:11"
+  - name: macprod-cp-2
+    role: control_plane
+    bootstrap: false
+    cpu: 2
+    memory: 2560
+    disk_gb: 30
+    ip: 192.168.67.12
+    mac: "52:54:00:67:00:12"
+  - name: macprod-cp-3
+    role: control_plane
+    bootstrap: false
+    cpu: 2
+    memory: 2560
+    disk_gb: 30
+    ip: 192.168.67.13
+    mac: "52:54:00:67:00:13"
+  - name: macprod-wk-1
+    role: worker
+    cpu: 2
+    memory: 5120
+    disk_gb: 40
+    ip: 192.168.67.21
+    mac: "52:54:00:67:00:21"
+  - name: macprod-wk-2
+    role: worker
+    cpu: 2
+    memory: 5120
+    disk_gb: 40
+    ip: 192.168.67.22
+    mac: "52:54:00:67:00:22"
+  - name: macprod-wk-3
+    role: worker
+    cpu: 2
+    memory: 5120
+    disk_gb: 40
+    ip: 192.168.67.23
+    mac: "52:54:00:67:00:23"

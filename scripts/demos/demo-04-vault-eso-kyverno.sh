@@ -4,7 +4,12 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export KUBECONFIG="$ROOT_DIR/.kube/config"
 OPS_IP="$(cat "$ROOT_DIR/.runtime/vm-ips/macprod-ops.ip")"
-SSH_KEY="$(python3 -c 'import os,yaml; c=yaml.safe_load(open("'"$ROOT_DIR"'/infra/config/cluster.yaml")); print(os.path.expanduser(c["ssh"]["private_key_path"]))')"
+DEFAULT_CFG="$ROOT_DIR/infra/config/cluster.yaml"
+if [[ "$(uname -s)" == "Linux" && -f "$ROOT_DIR/infra/config/cluster-libvirt.yaml" ]]; then
+  DEFAULT_CFG="$ROOT_DIR/infra/config/cluster-libvirt.yaml"
+fi
+CLUSTER_CONFIG="${CLUSTER_CONFIG:-$DEFAULT_CFG}"
+SSH_KEY="$(python3 -c 'import os,yaml; c=yaml.safe_load(open("'"$CLUSTER_CONFIG"'")); print(os.path.expanduser(c["ssh"]["private_key_path"]))')"
 SSH_OPTS="-i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
 VAULT_TOKEN="$(ssh $SSH_OPTS "admin@${OPS_IP}" "sudo jq -r '.root_token' /opt/macprod/vault/init.json")"
 

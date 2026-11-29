@@ -5,16 +5,22 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 export KUBECONFIG="$ROOT_DIR/.kube/config"
 
-SSH_KEY="$(python3 -c 'import os,yaml; c=yaml.safe_load(open("'"$ROOT_DIR"'/infra/config/cluster.yaml")); print(os.path.expanduser(c["ssh"]["private_key_path"]))')"
+DEFAULT_CFG="$ROOT_DIR/infra/config/cluster.yaml"
+if [[ "$(uname -s)" == "Linux" && -f "$ROOT_DIR/infra/config/cluster-libvirt.yaml" ]]; then
+  DEFAULT_CFG="$ROOT_DIR/infra/config/cluster-libvirt.yaml"
+fi
+CLUSTER_CONFIG="${CLUSTER_CONFIG:-$DEFAULT_CFG}"
+
+SSH_KEY="$(python3 -c 'import os,yaml; c=yaml.safe_load(open("'"$CLUSTER_CONFIG"'")); print(os.path.expanduser(c["ssh"]["private_key_path"]))')"
 SSH_OPTS="-i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
 
 refresh_inventory() {
   "$ROOT_DIR/scripts/ops-vm-ctl.sh" sync-ips >/dev/null
-  python3 - "$ROOT_DIR" <<'PY'
+  python3 - "$ROOT_DIR" "$CLUSTER_CONFIG" <<'PY'
 import os, sys, yaml
 
 root = sys.argv[1]
-cfg = yaml.safe_load(open(os.path.join(root, "infra/config/cluster.yaml")))
+cfg = yaml.safe_load(open(sys.argv[2]))
 vm_ips = {}
 for n in cfg["nodes"]:
     p = os.path.join(root, ".runtime/vm-ips", f"{n['name']}.ip")

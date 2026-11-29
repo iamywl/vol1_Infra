@@ -3,7 +3,14 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 
 ROOT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+HOST_OS := $(shell uname -s)
+ifeq ($(HOST_OS),Linux)
+TF_LOCAL := $(ROOT_DIR)/infra/terraform/local-libvirt
+export CLUSTER_CONFIG := $(ROOT_DIR)/infra/config/cluster-libvirt.yaml
+else
 TF_LOCAL := $(ROOT_DIR)/infra/terraform/local-m4
+export CLUSTER_CONFIG := $(ROOT_DIR)/infra/config/cluster.yaml
+endif
 TF_PLATFORM := $(ROOT_DIR)/infra/terraform/platform-state
 ANSIBLE_DIR := $(ROOT_DIR)/infra/ansible
 KUBECONFIG := $(ROOT_DIR)/.kube/config
@@ -11,9 +18,9 @@ KUBECONFIG := $(ROOT_DIR)/.kube/config
 .PHONY: help doctor up tf-vms ansible-all ops k8s bootstrap platform deploy status stop reconcile destroy ssh-ca ssh-cert ssh demo-ha demo-canary demo-db demo-security demo-velero demo-ssh
 
 help:
-	@echo "Option A: Prod-in-a-Mac (Single HA Core)"
-	@echo "  make doctor        - Mac 아키텍처, RAM/디스크, 필수 CLI 사전 점검"
-	@echo "  make tf-vms        - Layer 1 Terraform으로 7개 Tart VM 생성·기동 및 Ansible 인벤토리 생성"
+	@echo "Prod-in-a-Mac / Prod-in-Ubuntu (Single HA Core)"
+	@echo "  make doctor        - 호스트 아키텍처, RAM/디스크, KVM/Tart 및 필수 CLI 사전 점검"
+	@echo "  make tf-vms        - Layer 1 Terraform으로 7개 VM 생성·기동 및 Ansible 인벤토리 생성 ($(HOST_OS))"
 	@echo "  make ansible-all   - OS 튜닝, ops-vm 스택(HAProxy/SeaweedFS/Zot/Gitea/Vault), 3-Master HA K8s 구축"
 	@echo "  make bootstrap     - Day-1 Cilium eBPF, Gateway API, local-path, ArgoCD, Argo Rollouts 설치"
 	@echo "  make platform      - Layer 2 Terraform(S3 백엔드 + Vault + Quota/RBAC) 및 Gitea GitOps 동기화"

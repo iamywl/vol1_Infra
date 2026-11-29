@@ -130,12 +130,19 @@ for repo in gitops order-service; do
 done
 
 echo "[bootstrap-ops] Caching Argo Rollouts Gateway API plugin in SeaweedFS Filer (:8888)..."
-PLUGIN_FILE="/opt/macprod/config/gatewayapi-plugin-linux-arm64"
+ARCH="$(uname -m)"
+case "$ARCH" in
+  x86_64|amd64) PLUGIN_ARCH="amd64" ;;
+  aarch64|arm64) PLUGIN_ARCH="arm64" ;;
+  *) echo "[bootstrap-ops] Unsupported architecture: $ARCH" >&2; exit 1 ;;
+esac
+PLUGIN_NAME="gatewayapi-plugin-linux-${PLUGIN_ARCH}"
+PLUGIN_FILE="/opt/macprod/config/${PLUGIN_NAME}"
 if [[ ! -s "$PLUGIN_FILE" ]]; then
-  curl -fsSL "https://github.com/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi/releases/download/{{ versions.argo_rollouts_gwapi_plugin }}/gatewayapi-plugin-linux-arm64" -o "$PLUGIN_FILE"
+  curl -fsSL "https://github.com/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi/releases/download/{{ versions.argo_rollouts_gwapi_plugin }}/${PLUGIN_NAME}" -o "$PLUGIN_FILE"
 fi
-if ! curl -fsI "http://127.0.0.1:8888/assets/gatewayapi-plugin-linux-arm64" >/dev/null 2>&1; then
-  curl -fsS -F "file=@${PLUGIN_FILE}" "http://127.0.0.1:8888/assets/gatewayapi-plugin-linux-arm64" >/dev/null
+if ! curl -fsI "http://127.0.0.1:8888/assets/${PLUGIN_NAME}" >/dev/null 2>&1; then
+  curl -fsS -F "file=@${PLUGIN_FILE}" "http://127.0.0.1:8888/assets/${PLUGIN_NAME}" >/dev/null
 fi
 
 echo "[bootstrap-ops] Ops node ready."

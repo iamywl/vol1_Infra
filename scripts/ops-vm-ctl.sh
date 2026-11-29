@@ -7,12 +7,61 @@ RUNTIME_DIR="$PROJECT_ROOT/.runtime"
 IP_DIR="$RUNTIME_DIR/vm-ips"
 LOG_DIR="$RUNTIME_DIR/logs"
 
+DEFAULT_CFG="$PROJECT_ROOT/infra/config/cluster.yaml"
+if [[ "$(uname -s)" == "Linux" && -f "$PROJECT_ROOT/infra/config/cluster-libvirt.yaml" ]]; then
+  DEFAULT_CFG="$PROJECT_ROOT/infra/config/cluster-libvirt.yaml"
+fi
+CLUSTER_CONFIG="${CLUSTER_CONFIG:-$DEFAULT_CFG}"
+
 mkdir -p "$IP_DIR" "$LOG_DIR"
 
 SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5"
 
+hypervisor_type() {
+  python3 - "$CLUSTER_CONFIG" <<'PY'
+import platform, sys, yaml
+cfg = yaml.safe_load(open(sys.argv[1]))
+default_hv = "libvirt" if platform.system() == "Linux" else "tart"
+print(cfg.get("hypervisor", default_hv))
+PY
+}
+
+HYPERVISOR="$(hypervisor_type)"
+
+lv_val() {
+  python3 - "$CLUSTER_CONFIG" "$1" <<'PY'
+import sys, yaml
+cfg = yaml.safe_load(open(sys.argv[1]))
+cur = cfg["libvirt"]
+for part in sys.argv[2].split("."):
+    cur = cur[part]
+print(cur)
+PY
+}
+
+LV_URI="qemu:///system"
+if [[ "$HYPERVISOR" == "libvirt" ]]; then
+  LV_URI="$(lv_val uri)"
+fi
+
+vctl_virsh() {
+  if [[ -w /var/run/libvirt/libvirt-sock ]] || id -nG 2>/dev/null | grep -qw libvirt; then
+    virsh -c "$LV_URI" "$@"
+  else
+    sudo virsh -c "$LV_URI" "$@"
+  fi
+}
+
+vctl_sudo() {
+  if [[ "$(id -u)" -eq 0 ]]; then
+    "$@"
+  else
+    sudo "$@"
+  fi
+}
+
 vm_names() {
-  python3 - "$PROJECT_ROOT/infra/config/cluster.yaml" <<'PY'
+  python3 - "$CLUSTER_CONFIG" <<'PY'
 import sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
 for n in cfg["nodes"]:
@@ -22,23 +71,282 @@ PY
 
 vm_is_running() {
   local vm="$1"
-  tart list 2>/dev/null | awk -v name="$vm" '$1=="local" && $2==name {print $NF}' | grep -qx "running"
+  if [[ "$HYPERVISOR" == "libvirt" ]]; then
+    local st
+    st="$(vctl_virsh domstate "$vm" 2>/dev/null | tr -d '\r\n' | awk '{print $1}' || true)"
+    [[ "$st" == "running" ]]
+  else
+    tart list 2>/dev/null | awk -v name="$vm" '$1=="local" && $2==name {print $NF}' | grep -qx "running"
+  fi
+}
+
+ensure_network() {
+  [[ "$HYPERVISOR" == "libvirt" ]] || return 0
+  local net_name bridge gateway netmask dhcp_start dhcp_end
+  net_name="$(lv_val network)"
+  bridge="$(lv_val bridge)"
+  gateway="$(lv_val gateway)"
+  netmask="$(lv_val netmask)"
+  dhcp_start="$(lv_val dhcp_start)"
+  dhcp_end="$(lv_val dhcp_end)"
+
+  if ! vctl_virsh net-info "$net_name" >/dev/null 2>&1; then
+    local tmp_xml
+    tmp_xml="$(mktemp)"
+    python3 - "$CLUSTER_CONFIG" "$tmp_xml" <<'PY'
+import sys, yaml
+cfg = yaml.safe_load(open(sys.argv[1]))
+lv = cfg["libvirt"]
+hosts = []
+for n in cfg["nodes"]:
+    if n.get("mac") and n.get("ip"):
+        hosts.append(f"      <host mac='{n['mac']}' name='{n['name']}' ip='{n['ip']}'/>")
+hosts_xml = "\n".join(hosts)
+xml = f"""<network>
+  <name>{lv['network']}</name>
+  <forward mode='nat'/>
+  <bridge name='{lv['bridge']}' stp='on' delay='0'/>
+  <ip address='{lv['gateway']}' netmask='{lv['netmask']}'>
+    <dhcp>
+      <range start='{lv['dhcp_start']}' end='{lv['dhcp_end']}'/>
+{hosts_xml}
+    </dhcp>
+  </ip>
+</network>
+"""
+open(sys.argv[2], "w").write(xml)
+PY
+    echo "[vm-ctl] Defining libvirt network $net_name ($bridge, ${gateway}/24)..."
+    vctl_virsh net-define "$tmp_xml" >/dev/null
+    rm -f "$tmp_xml"
+  fi
+
+  vctl_virsh net-autostart "$net_name" >/dev/null 2>&1 || true
+  local active
+  active="$(vctl_virsh net-info "$net_name" 2>/dev/null | awk -F: '/^Active:/ {gsub(/ /,"",$2); print $2}' || true)"
+  if [[ "$active" != "yes" ]]; then
+    echo "[vm-ctl] Starting libvirt network $net_name..."
+    vctl_virsh net-start "$net_name" >/dev/null
+  fi
+}
+
+ensure_base_image() {
+  [[ "$HYPERVISOR" == "libvirt" ]] || return 0
+  local pool_dir base_url base_name base_path
+  pool_dir="$(lv_val pool_dir)"
+  base_url="$(lv_val base_image_url)"
+  base_name="$(lv_val base_image_name)"
+  base_path="${pool_dir}/base/${base_name}"
+
+  vctl_sudo mkdir -p "${pool_dir}/base"
+  vctl_sudo chmod 0755 "$pool_dir" "${pool_dir}/base"
+  if [[ ! -s "$base_path" ]]; then
+    echo "[vm-ctl] Downloading Ubuntu base image -> $base_path ..."
+    vctl_sudo curl -fSL "$base_url" -o "${base_path}.part"
+    vctl_sudo mv "${base_path}.part" "$base_path"
+    vctl_sudo chmod 0644 "$base_path"
+  else
+    echo "[vm-ctl] Base image already cached at $base_path"
+  fi
+}
+
+create_vm() {
+  local vm="$1"
+  [[ "$HYPERVISOR" == "libvirt" ]] || return 0
+
+  if vctl_virsh dominfo "$vm" >/dev/null 2>&1; then
+    echo "[vm-ctl] Domain $vm already exists."
+    return 0
+  fi
+
+  local pool_dir net_name base_name base_path
+  pool_dir="$(lv_val pool_dir)"
+  net_name="$(lv_val network)"
+  base_name="$(lv_val base_image_name)"
+  base_path="${pool_dir}/base/${base_name}"
+
+  local cpu memory disk_gb mac ssh_user ssh_pass raw_key_path key_path pub_path pub_key
+  read -r cpu memory disk_gb mac ssh_user ssh_pass raw_key_path < <(python3 - "$CLUSTER_CONFIG" "$vm" <<'PY'
+import sys, yaml
+cfg = yaml.safe_load(open(sys.argv[1]))
+vm = sys.argv[2]
+node = next(n for n in cfg["nodes"] if n["name"] == vm)
+print(
+    node["cpu"],
+    node["memory"],
+    node["disk_gb"],
+    node["mac"],
+    cfg["ssh"]["user"],
+    cfg["ssh"]["default_password"],
+    cfg["ssh"]["private_key_path"],
+)
+PY
+)
+  key_path="${raw_key_path/#\~/$HOME}"
+  pub_path="${key_path}.pub"
+  if [[ ! -s "$pub_path" ]]; then
+    mkdir -p "$(dirname "$key_path")"
+    ssh-keygen -t ed25519 -f "$key_path" -N "" -C "macprod-automation" >/dev/null
+    chmod 600 "$key_path"
+    chmod 644 "$pub_path"
+  fi
+  pub_key="$(cat "$pub_path")"
+
+  local qcow_path="${pool_dir}/${vm}.qcow2"
+  local seed_iso="${pool_dir}/${vm}-seed.iso"
+  vctl_sudo rm -f "$qcow_path" "$seed_iso"
+  vctl_sudo qemu-img create -f qcow2 -F qcow2 -b "$base_path" "$qcow_path" "${disk_gb}G" >/dev/null
+
+  local tmp_ci
+  tmp_ci="$(mktemp -d)"
+  cat >"$tmp_ci/meta-data" <<EOF
+instance-id: ${vm}
+local-hostname: ${vm}
+EOF
+  cat >"$tmp_ci/user-data" <<EOF
+#cloud-config
+hostname: ${vm}
+manage_etc_hosts: false
+ssh_pwauth: true
+users:
+  - default
+  - name: ${ssh_user}
+    groups: [sudo, adm]
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    lock_passwd: false
+    plain_text_passwd: ${ssh_pass}
+    ssh_authorized_keys:
+      - ${pub_key}
+chpasswd:
+  expire: false
+growpart:
+  mode: auto
+  devices: ['/']
+  ignore_growroot_disabled: false
+EOF
+
+  vctl_sudo cloud-localds "$seed_iso" "$tmp_ci/user-data" "$tmp_ci/meta-data"
+  rm -rf "$tmp_ci"
+  vctl_sudo chown libvirt-qemu:kvm "$qcow_path" "$seed_iso" 2>/dev/null || true
+  vctl_sudo chmod 0664 "$qcow_path" "$seed_iso"
+
+  local os_var="ubuntu24.04"
+  if command -v osinfo-query >/dev/null 2>&1; then
+    if osinfo-query os 2>/dev/null | awk '{print $1}' | grep -qx "ubuntu24.04"; then
+      os_var="ubuntu24.04"
+    elif osinfo-query os 2>/dev/null | awk '{print $1}' | grep -qx "ubuntu22.04"; then
+      os_var="ubuntu22.04"
+    else
+      os_var="linux2022"
+    fi
+  fi
+
+  echo "[vm-ctl] Creating KVM VM $vm (${cpu} vCPU, ${memory} MiB, ${disk_gb}G, MAC ${mac})..."
+  vctl_sudo virt-install \
+    --connect "$LV_URI" \
+    --name "$vm" \
+    --virt-type kvm \
+    --cpu host-passthrough \
+    --vcpus "$cpu" \
+    --memory "$memory" \
+    --osinfo "$os_var" \
+    --disk "path=${qcow_path},format=qcow2,bus=virtio,cache=writeback" \
+    --disk "path=${seed_iso},device=cdrom" \
+    --network "network=${net_name},model=virtio,mac=${mac}" \
+    --graphics none \
+    --console pty,target_type=serial \
+    --noautoconsole \
+    --import >/dev/null
+}
+
+destroy_vm() {
+  local vm="$1"
+  [[ "$HYPERVISOR" == "libvirt" ]] || return 0
+  local pool_dir
+  pool_dir="$(lv_val pool_dir)"
+  vctl_virsh destroy "$vm" >/dev/null 2>&1 || true
+  vctl_virsh undefine "$vm" --nvram >/dev/null 2>&1 || vctl_virsh undefine "$vm" >/dev/null 2>&1 || true
+  vctl_sudo rm -f "${pool_dir}/${vm}.qcow2" "${pool_dir}/${vm}-seed.iso"
 }
 
 start_vm() {
   local vm="$1"
   if ! vm_is_running "$vm"; then
     echo "[vm-ctl] Starting $vm..."
-    nohup tart run "$vm" --no-graphics --net-softnet-allow=0.0.0.0/0 \
-      </dev/null >"$LOG_DIR/${vm}.log" 2>&1 &
+    if [[ "$HYPERVISOR" == "libvirt" ]]; then
+      vctl_virsh start "$vm" >/dev/null
+    else
+      nohup tart run "$vm" --no-graphics --net-softnet-allow=0.0.0.0/0 \
+        </dev/null >"$LOG_DIR/${vm}.log" 2>&1 &
+    fi
+  fi
+}
+
+stop_vm() {
+  local force=0
+  if [[ "${1:-}" == "--force" ]]; then
+    force=1
+    shift
+  fi
+  local vm="$1"
+  vm_is_running "$vm" || return 0
+  echo "[vm-ctl] Stopping $vm..."
+  if [[ "$HYPERVISOR" == "libvirt" ]]; then
+    if [[ "$force" -eq 1 ]]; then
+      vctl_virsh destroy "$vm" >/dev/null 2>&1 || true
+    else
+      vctl_virsh shutdown "$vm" >/dev/null 2>&1 || true
+      for _ in $(seq 1 15); do
+        vm_is_running "$vm" || return 0
+        sleep 2
+      done
+      vctl_virsh destroy "$vm" >/dev/null 2>&1 || true
+    fi
+  else
+    tart stop "$vm" || true
+  fi
+}
+
+vm_ip() {
+  local vm="$1"
+  if [[ "$HYPERVISOR" == "libvirt" ]]; then
+    local ip=""
+    ip="$(vctl_virsh domifaddr "$vm" --source lease 2>/dev/null | awk '/ipv4/ {split($4,a,"/"); print a[1]; exit}' || true)"
+    if [[ -n "$ip" ]]; then
+      echo "$ip"
+      return 0
+    fi
+    local static_ip
+    static_ip="$(python3 - "$CLUSTER_CONFIG" "$vm" <<'PY'
+import sys, yaml
+cfg = yaml.safe_load(open(sys.argv[1]))
+node = next((n for n in cfg["nodes"] if n["name"] == sys.argv[2]), {})
+print(node.get("ip", ""))
+PY
+)"
+    if [[ -n "$static_ip" ]]; then
+      if python3 - "$static_ip" <<'PY' >/dev/null 2>&1
+import socket, sys
+with socket.create_connection((sys.argv[1], 22), timeout=1):
+    pass
+PY
+      then
+        echo "$static_ip"
+        return 0
+      fi
+    fi
+    return 0
+  else
+    tart ip "$vm" 2>/dev/null || true
   fi
 }
 
 wait_ip() {
   local vm="$1"
   local ip=""
-  for _ in $(seq 1 60); do
-    ip="$(tart ip "$vm" 2>/dev/null || true)"
+  for _ in $(seq 1 90); do
+    ip="$(vm_ip "$vm")"
     if [[ -n "$ip" ]]; then
       echo -n "$ip" >"$IP_DIR/${vm}.ip"
       echo "$ip"
@@ -54,13 +362,13 @@ wait_ssh() {
   local vm="$1"
   local ip="$2"
   local ssh_user ssh_key
-  read -r ssh_user ssh_key < <(python3 - "$PROJECT_ROOT/infra/config/cluster.yaml" <<'PY'
+  read -r ssh_user ssh_key < <(python3 - "$CLUSTER_CONFIG" <<'PY'
 import os, sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
 print(cfg["ssh"]["user"], os.path.expanduser(cfg["ssh"]["private_key_path"]))
 PY
 )
-  for _ in $(seq 1 60); do
+  for _ in $(seq 1 90); do
     if [[ -f "$ssh_key" ]]; then
       if ssh -i "$ssh_key" $SSH_OPTS -o BatchMode=yes "${ssh_user}@${ip}" "true" >/dev/null 2>&1; then
         return 0
@@ -95,7 +403,7 @@ ensure_vm() {
   echo "[vm-ctl] $vm -> IP $ip"
 
   local ready=0
-  for _ in $(seq 1 45); do
+  for _ in $(seq 1 90); do
     if ssh -i "$key_path" $SSH_OPTS -o BatchMode=yes "${ssh_user}@${ip}" "echo ok" >/dev/null 2>&1; then
       ready=1
       break
@@ -240,10 +548,31 @@ PY
 }
 
 case "$cmd" in
+  ensure-network)
+    ensure_network
+    ;;
+  ensure-base-image)
+    ensure_base_image
+    ;;
+  create-vm)
+    create_vm "$@"
+    ;;
+  destroy-vm)
+    destroy_vm "$@"
+    ;;
+  start-vm)
+    start_vm "$@"
+    ;;
+  stop-vm)
+    stop_vm "$@"
+    ;;
   ensure-vm)
     ensure_vm "$@"
     ;;
   start-all)
+    if [[ "$HYPERVISOR" == "libvirt" ]]; then
+      ensure_network
+    fi
     while IFS= read -r vm; do
       start_vm "$vm"
     done < <(vm_names)
@@ -257,29 +586,33 @@ case "$cmd" in
     # Stop worker & control-plane VMs first so cluster workloads stop writing S3/Zot/Gitea
     while IFS= read -r vm; do
       if [[ "$vm" != "macprod-ops" ]] && vm_is_running "$vm"; then
-        echo "[vm-ctl] Stopping $vm..."
-        tart stop "$vm" || true
+        stop_vm "$vm"
       fi
     done < <(vm_names)
     if vm_is_running "macprod-ops"; then
-      ops_ip="$(tart ip macprod-ops 2>/dev/null || true)"
+      ops_ip="$(vm_ip macprod-ops || true)"
       if [[ -n "$ops_ip" ]] && [[ -f "$HOME/.ssh/macprod_ed25519" ]]; then
         echo "[vm-ctl] Gracefully flushing macprod-ops containers before VM stop..."
         ssh -i "$HOME/.ssh/macprod_ed25519" $SSH_OPTS -o BatchMode=yes "admin@${ops_ip}" \
           "sudo docker compose -f /opt/macprod/docker-compose.yml stop -t 25 >/dev/null 2>&1 || true" || true
       fi
-      echo "[vm-ctl] Stopping macprod-ops..."
-      tart stop macprod-ops || true
+      stop_vm "macprod-ops"
     fi
     ;;
   status)
     printf "%-16s %-10s %-16s\n" "VM" "STATE" "IP"
     while IFS= read -r vm; do
-      state="$(tart list 2>/dev/null | awk -v name="$vm" '$1=="local" && $2==name {print $NF}')"
-      state="${state:-missing}"
+      if [[ "$HYPERVISOR" == "libvirt" ]]; then
+        state="$(vctl_virsh domstate "$vm" 2>/dev/null | tr -d '\r\n' | awk '{print $1}' || true)"
+        state="${state:-missing}"
+      else
+        state="$(tart list 2>/dev/null | awk -v name="$vm" '$1=="local" && $2==name {print $NF}')"
+        state="${state:-missing}"
+      fi
       ip="-"
       if [[ "$state" == "running" ]]; then
-        ip="$(tart ip "$vm" 2>/dev/null || echo pending)"
+        ip="$(vm_ip "$vm" || echo pending)"
+        ip="${ip:-pending}"
       fi
       printf "%-16s %-10s %-16s\n" "$vm" "$state" "$ip"
     done < <(vm_names)
@@ -293,24 +626,53 @@ case "$cmd" in
     done < <(vm_names)
     ;;
   doctor)
-    echo "=== Mac Prod-in-a-Mac Prerequisite Check ==="
-    echo "CPU:        $(sysctl -n machdep.cpu.brand_string) ($(sysctl -n hw.ncpu) cores)"
-    echo "RAM:        $(( $(sysctl -n hw.memsize) / 1073741824 )) GB (48 GB allocated for 7 VMs)"
-    echo "Disk avail: $(df -h / | awk 'NR==2{print $4}')"
-    echo "macOS:      $(sw_vers -productVersion)"
-    missing=0
-    for c in tart terraform ansible helm kubectl sshpass jq python3 git curl openssl; do
-      if command -v "$c" >/dev/null 2>&1; then
-        printf "  [OK]      %-10s %s\n" "$c" "$(command -v "$c")"
+    if [[ "$HYPERVISOR" == "libvirt" ]]; then
+      echo "=== Prod-in-Ubuntu (KVM / libvirt) Prerequisite Check ==="
+      echo "CPU:        $(lscpu | awk -F: '/Model name/{gsub(/^ +/,"",$2); print $2; exit}') ($(nproc) cores)"
+      echo "RAM:        $(free -h | awk '/^Mem:/{print $2}') (25.5 GiB allocated for 7 VMs)"
+      echo "Disk avail: $(df -h / | awk 'NR==2{print $4}')"
+      echo "OS:         $(. /etc/os-release && echo "$PRETTY_NAME") ($(uname -m))"
+      missing=0
+      if [[ -r /dev/kvm && -w /dev/kvm ]] || sudo test -c /dev/kvm; then
+        echo "  [OK]      /dev/kvm"
       else
-        printf "  [MISSING] %-10s (install via brew)\n" "$c"
+        echo "  [MISSING] /dev/kvm (enable VT-x/AMD-V in BIOS)"
         missing=1
       fi
-    done
+      if systemctl is-active --quiet libvirtd; then
+        echo "  [OK]      libvirtd   active"
+      else
+        echo "  [MISSING] libvirtd   inactive"
+        missing=1
+      fi
+      for c in virsh virt-install qemu-img cloud-localds terraform ansible helm kubectl sshpass jq python3 git curl openssl; do
+        if command -v "$c" >/dev/null 2>&1; then
+          printf "  [OK]      %-13s %s\n" "$c" "$(command -v "$c")"
+        else
+          printf "  [MISSING] %-13s (install via apt/binary)\n" "$c"
+          missing=1
+        fi
+      done
+    else
+      echo "=== Mac Prod-in-a-Mac Prerequisite Check ==="
+      echo "CPU:        $(sysctl -n machdep.cpu.brand_string) ($(sysctl -n hw.ncpu) cores)"
+      echo "RAM:        $(( $(sysctl -n hw.memsize) / 1073741824 )) GB (48 GB allocated for 7 VMs)"
+      echo "Disk avail: $(df -h / | awk 'NR==2{print $4}')"
+      echo "macOS:      $(sw_vers -productVersion)"
+      missing=0
+      for c in tart terraform ansible helm kubectl sshpass jq python3 git curl openssl; do
+        if command -v "$c" >/dev/null 2>&1; then
+          printf "  [OK]      %-10s %s\n" "$c" "$(command -v "$c")"
+        else
+          printf "  [MISSING] %-10s (install via brew)\n" "$c"
+          missing=1
+        fi
+      done
+    fi
     if python3 -c "import yaml" >/dev/null 2>&1; then
       echo "  [OK]      pyyaml"
     else
-      echo "  [MISSING] pyyaml (pip3 install pyyaml)"
+      echo "  [MISSING] pyyaml"
       missing=1
     fi
     if command -v trivy >/dev/null 2>&1; then
@@ -343,7 +705,7 @@ case "$cmd" in
     exec ssh -F "$SSH_CERT_DIR/config" "$vm" "$@"
     ;;
   *)
-    echo "Usage: $0 {doctor|ensure-vm <vm> <user> <pass> <key>|start-all|stop-all|status|sync-ips|ssh-cert [ttl]|ssh-config|ssh <vm> [cmd...]}"
+    echo "Usage: $0 {doctor|ensure-network|ensure-base-image|create-vm <vm>|destroy-vm <vm>|start-vm <vm>|stop-vm [--force] <vm>|ensure-vm <vm> <user> <pass> <key>|start-all|stop-all|status|sync-ips|ssh-cert [ttl]|ssh-config|ssh <vm> [cmd...]}"
     exit 1
     ;;
 esac

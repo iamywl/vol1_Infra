@@ -5,7 +5,12 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export KUBECONFIG="$ROOT_DIR/.kube/config"
 OPS_IP="$(cat "$ROOT_DIR/.runtime/vm-ips/macprod-ops.ip")"
 CP1_IP="$(cat "$ROOT_DIR/.runtime/vm-ips/macprod-cp-1.ip")"
-SSH_KEY="$(python3 -c 'import os,yaml; c=yaml.safe_load(open("'"$ROOT_DIR"'/infra/config/cluster.yaml")); print(os.path.expanduser(c["ssh"]["private_key_path"]))')"
+DEFAULT_CFG="$ROOT_DIR/infra/config/cluster.yaml"
+if [[ "$(uname -s)" == "Linux" && -f "$ROOT_DIR/infra/config/cluster-libvirt.yaml" ]]; then
+  DEFAULT_CFG="$ROOT_DIR/infra/config/cluster-libvirt.yaml"
+fi
+CLUSTER_CONFIG="${CLUSTER_CONFIG:-$DEFAULT_CFG}"
+SSH_KEY="$(python3 -c 'import os,yaml; c=yaml.safe_load(open("'"$CLUSTER_CONFIG"'")); print(os.path.expanduser(c["ssh"]["private_key_path"]))')"
 SSH_OPTS="-i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
 
 echo "=== [Demo 1] 3-Master HA Control Plane Failover & etcd S3 Backup ==="
@@ -26,7 +31,7 @@ rm -f "$PROBE_LOG"
 PROBE_PID=$!
 
 echo "[3/5] Forcing hard shutdown of macprod-cp-2 (simulating control-plane host crash)..."
-tart stop macprod-cp-2
+"$ROOT_DIR/scripts/ops-vm-ctl.sh" stop-vm --force macprod-cp-2
 sleep 4
 
 echo "[4/5] Testing API writes (ConfigMap create/delete) with 2/3 control planes alive:"
@@ -38,7 +43,7 @@ echo "[5/5] Running etcd snapshot backup & upload to SeaweedFS S3 from macprod-c
 ssh $SSH_OPTS "admin@${CP1_IP}" "sudo /usr/local/bin/etcd-s3-backup.sh"
 
 echo "Bringing macprod-cp-2 back online..."
-nohup tart run macprod-cp-2 --no-graphics --net-softnet-allow=0.0.0.0/0 </dev/null >"$ROOT_DIR/.runtime/logs/macprod-cp-2.log" 2>&1 &
+"$ROOT_DIR/scripts/ops-vm-ctl.sh" start-vm macprod-cp-2
 for _ in $(seq 1 45); do
   if kubectl get node macprod-cp-2 --no-headers 2>/dev/null | grep -q " Ready "; then
     break

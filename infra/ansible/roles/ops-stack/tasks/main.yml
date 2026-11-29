@@ -129,7 +129,13 @@
 - name: Install k6 CLI binary on ops node (bastion load generator)
   ansible.builtin.shell: |
     if ! command -v k6 >/dev/null 2>&1; then
-      curl -fsSL https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-arm64.tar.gz -o /tmp/k6.tgz
+      ARCH="$(uname -m)"
+      case "$ARCH" in
+        x86_64|amd64) K6_ARCH="amd64" ;;
+        aarch64|arm64) K6_ARCH="arm64" ;;
+        *) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;
+      esac
+      curl -fsSL "https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-${K6_ARCH}.tar.gz" -o /tmp/k6.tgz
       tar -xzf /tmp/k6.tgz --wildcards --strip-components=1 -C /usr/local/bin '*/k6'
       chmod +x /usr/local/bin/k6
       rm -rf /tmp/k6.tgz

@@ -11,7 +11,13 @@ if [[ ! -f "$KUBECONFIG" ]]; then
 fi
 
 OPS_IP="$(cat "$ROOT_DIR/.runtime/vm-ips/macprod-ops.ip")"
-eval "$(python3 - "$ROOT_DIR/infra/config/cluster.yaml" <<'PY'
+DEFAULT_CFG="$ROOT_DIR/infra/config/cluster.yaml"
+if [[ "$(uname -s)" == "Linux" && -f "$ROOT_DIR/infra/config/cluster-libvirt.yaml" ]]; then
+  DEFAULT_CFG="$ROOT_DIR/infra/config/cluster-libvirt.yaml"
+fi
+CLUSTER_CONFIG="${CLUSTER_CONFIG:-$DEFAULT_CFG}"
+
+eval "$(python3 - "$CLUSTER_CONFIG" <<'PY'
 import sys, yaml
 c = yaml.safe_load(open(sys.argv[1]))
 v = c["versions"]
@@ -139,12 +145,20 @@ helm upgrade --install argocd argo/argo-cd \
   --wait --timeout 10m
 
 echo "[bootstrap] Installing Argo Rollouts (${ROLLOUTS_VER}) with Gateway API plugin (${GW_PLUGIN_VER})..."
+CLUSTER_ARCH="$(kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.architecture}' 2>/dev/null || true)"
+if [[ -z "$CLUSTER_ARCH" ]]; then
+  case "$(uname -m)" in
+    x86_64|amd64) CLUSTER_ARCH="amd64" ;;
+    aarch64|arm64) CLUSTER_ARCH="arm64" ;;
+    *) CLUSTER_ARCH="amd64" ;;
+  esac
+fi
 kubectl create namespace argo-rollouts --dry-run=client -o yaml | kubectl apply -f -
 cat >/tmp/macprod-rollouts-values.yaml <<EOF
 controller:
   trafficRouterPlugins:
     - name: "argoproj-labs/gatewayAPI"
-      location: "http://s3.macprod.internal:8888/assets/gatewayapi-plugin-linux-arm64"
+      location: "http://s3.macprod.internal:8888/assets/gatewayapi-plugin-linux-${CLUSTER_ARCH}"
 dashboard:
   enabled: true
 EOF

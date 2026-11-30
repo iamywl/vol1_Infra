@@ -8,6 +8,7 @@ s3_buckets:
   - cnpg-backups
   - velero-backups
   - loki-chunks
+  - assets-storage
 
 gitea_admin_user: macprod
 gitea_admin_pass: MacprodGitOps2026!

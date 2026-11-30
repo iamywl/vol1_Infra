@@ -15,7 +15,7 @@ TF_PLATFORM := $(ROOT_DIR)/infra/terraform/platform-state
 ANSIBLE_DIR := $(ROOT_DIR)/infra/ansible
 KUBECONFIG := $(ROOT_DIR)/.kube/config
 
-.PHONY: help doctor up tf-vms ansible-all ops k8s bootstrap platform deploy status stop reconcile destroy ssh-ca ssh-cert ssh demo-ha demo-canary demo-db demo-security demo-velero demo-ssh
+.PHONY: help doctor up tf-vms ansible-all ops k8s bootstrap platform deploy status stop reconcile destroy ssh-ca ssh-cert ssh demo-ha demo-canary demo-db demo-security demo-velero demo-ssh arc-install arc-status
 
 help:
 	@echo "Prod-in-a-Mac / Prod-in-Ubuntu (Single HA Core)"
@@ -38,6 +38,8 @@ help:
 	@echo "  make demo-security - Demo 4: Vault->ESO 동적 반영 & Kyverno 비준수 파드 차단"
 	@echo "  make demo-velero   - Demo 5: 네임스페이스 삭제 후 SeaweedFS S3 기반 Velero 복구"
 	@echo "  make demo-ssh      - Demo 6: Vault SSH CA 단기 인증서 기반 무키·무패스워드 접속 검증"
+	@echo "  make arc-install   - GitHub Actions Runner Controller(ARC) 및 3개 저장소 Scale Set 설치"
+	@echo "  make arc-status    - ARC 컨트롤러/리스너/에페메럴 러너 상태 확인"
 
 doctor:
 	@$(ROOT_DIR)/scripts/ops-vm-ctl.sh doctor
@@ -112,3 +114,15 @@ ssh:
 
 demo-ssh:
 	$(ROOT_DIR)/scripts/demos/demo-06-vault-ssh-ca.sh
+
+arc-install:
+	$(ROOT_DIR)/platform/arc/install-arc.sh
+
+arc-status:
+	@KUBECONFIG="$(KUBECONFIG)" helm list -n arc-systems
+	@echo ""
+	@KUBECONFIG="$(KUBECONFIG)" helm list -n arc-runners
+	@echo ""
+	@KUBECONFIG="$(KUBECONFIG)" kubectl -n arc-systems get pods
+	@echo ""
+	@KUBECONFIG="$(KUBECONFIG)" kubectl -n arc-runners get pods,autoscalingrunnersets,ephemeralrunners

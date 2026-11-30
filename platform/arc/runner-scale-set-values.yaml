@@ -1,0 +1,12 @@
+# Common values for repository-scoped gha-runner-scale-set (v0.15.1)
+# Per-repo overrides passed via install-arc.sh:
+#   githubConfigUrl, runnerScaleSetName, controllerServiceAccount.*
+minRunners: 0
+maxRunners: 2
+
+# Pre-created Kubernetes Secret in namespace 'arc-runners' with key 'github_token'
+githubConfigSecret: "github-arc-pat"
+
+# Out-of-the-box Docker-in-Docker mode (native sidecar in Kubernetes 1.32)
+containerMode:
+  type: "dind"

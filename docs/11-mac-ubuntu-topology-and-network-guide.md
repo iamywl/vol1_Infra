@@ -102,4 +102,26 @@ ssh -N \
 # - Grafana / ArgoCD / Order : 맥북 /etc/hosts 에 "127.0.0.1 grafana.macprod.internal argocd.macprod.internal order.macprod.internal" 등록 후 :8080 접속
 ```
 
+---
+
+## 6. 호스트 ↔ 클러스터 CPU·메모리 장기 상관관계 크론 로깅 (1년 보관 + S3 백업)
+
+우분투 물리 호스트(`ubuntu`)와 KVM K8s 클러스터의 CPU·메모리 관계를 1년(365일) 이상 왜곡 없이 추적하기 위해 구간 정렬(Window-aligned) 크론 로거를 운영한다.
+
+* **왜 단순 타임스탬프가 아닌 구간 정렬을 쓰는가**:
+  * 호스트 `/proc/stat` 누적 틱과 QEMU 프로세스 틱을 직전 실행(`.state.json`)과 차분해 **직전 `window_sec`(1분) 전체 평균 CPU** 를 계산함으로써 Prometheus `rate(...[1m])` 창과 일치시킨다.
+  * 매 행에 `ts_epoch`, `ts_utc`, `window_sec`, `sample_mode`(`window`/`bootstrap`), 그리고 **`prom_lag_sec`(Prometheus 스크랩 시차)** 를 함께 기록해 시차 왜곡을 통제한다.
+* **저장소 · 주기 · 1년 보관 & 자동 S3 백업**:
+  * 수집 크론(`* * * * *`): [collect_host_cluster_corr.py](../scripts/host-metrics/collect_host_cluster_corr.py)가 `/var/log/macprod-correlation/corr-YYYY-MM.{csv,jsonl}`에 1분 단위로 누적한다.
+  * 백업·아카이빙 크론(`03:15` 매일): [archive_and_backup_s3.py](../scripts/host-metrics/archive_and_backup_s3.py)가 지난 달 로그를 `.gz`로 압축(13개월 보관)하고 `macprod-ops` **SeaweedFS `s3://assets-storage/host-correlation/`** 으로 자동 업로드한다.
+* **운영 명령 (`ubuntu` 호스트 `~/vol1_Infra`)**:
+  ```bash
+  make host-corr-install          # 1분 수집 + 매일 03:15 S3 백업 크론 등록 & 초기 1건 기록
+  make host-corr-report           # 최근 7일 요약·피어슨 상관계수(r)·ARC 활성/유휴 비교
+  DAYS=30 make host-corr-report   # 최근 30일 장기 분석
+  make host-corr-backup           # SeaweedFS S3 즉시 동기화
+  ```
+
+---
+
 * 관련 문서: [08. ARM64 vs x86_64 이식 가이드](./08-arm64-vs-x86-migration-guide.md) · [09. GitHub ARC & S3 가이드](./09-github-arc-and-s3-assets-guide.md) · [10. GitHub 비용 분석 & 절감 추산서](./10-github-cost-and-savings-analysis.md)

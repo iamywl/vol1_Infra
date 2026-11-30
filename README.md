@@ -79,6 +79,11 @@ make destroy        # macprod-* VM 및 로컬 런타임 상태 삭제
 make arc-install    # ARC 컨트롤러 + vol1_Infra / K_startup / NOVELER Scale Set 설치 (minRunners=0)
 make arc-status     # ARC 컨트롤러/리스너/에페메럴 러너 상태 확인
 make docs-check     # 전 문서 링크·표·슬라이드/캡처 정합성·장문 가독성·시크릿 자동 점검
+
+# 8) 호스트 ↔ 클러스터 CPU·메모리 장기 상관관계 로깅 (`ubuntu`)
+make host-corr-install # 1분 크론 수집 + SeaweedFS S3 일별 백업 등록
+make host-corr-report  # 최근 7일(DAYS=7) 상관관계·ARC 영향·스크랩 지연 리포트
+make host-corr-backup  # 누적 로그 압축 및 SeaweedFS S3 즉시 백업
 ```
 
 ---

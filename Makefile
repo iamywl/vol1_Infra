@@ -15,7 +15,7 @@ TF_PLATFORM := $(ROOT_DIR)/infra/terraform/platform-state
 ANSIBLE_DIR := $(ROOT_DIR)/infra/ansible
 KUBECONFIG := $(ROOT_DIR)/.kube/config
 
-.PHONY: help doctor up tf-vms ansible-all ops k8s bootstrap platform deploy status stop reconcile destroy ssh-ca ssh-cert ssh demo-ha demo-canary demo-db demo-security demo-velero demo-ssh arc-install arc-status docs-check
+.PHONY: help doctor up tf-vms ansible-all ops k8s bootstrap platform deploy status stop reconcile destroy ssh-ca ssh-cert ssh demo-ha demo-canary demo-db demo-security demo-velero demo-ssh arc-install arc-status docs-check host-corr-install host-corr-backup host-corr-report
 
 help:
 	@echo "Prod-in-a-Mac / Prod-in-Ubuntu (Single HA Core)"
@@ -40,7 +40,10 @@ help:
 	@echo "  make demo-ssh      - Demo 6: Vault SSH CA 단기 인증서 기반 무키·무패스워드 접속 검증"
 	@echo "  make arc-install   - GitHub Actions Runner Controller(ARC) 및 3개 저장소 Scale Set 설치"
 	@echo "  make arc-status    - ARC 컨트롤러/리스너/에페메럴 러너 상태 확인"
-	@echo "  make docs-check    - 문서 링크·표·슬라이드/캡처 정합성·가독성·시크릿 점검"
+	@echo "  make docs-check        - 문서 링크·표·슬라이드/캡처 정합성·가독성·시크릿 점검"
+	@echo "  make host-corr-install - 호스트↔클러스터 CPU·메모리 1분 크론 수집 및 S3 백업 설치"
+	@echo "  make host-corr-backup  - 누적 상관관계 로그 압축·SeaweedFS S3 즉시 백업"
+	@echo "  make host-corr-report  - 최근 N일(DAYS=7) 상관관계·ARC 영향·스크랩 지연 리포트"
 
 doctor:
 	@$(ROOT_DIR)/scripts/ops-vm-ctl.sh doctor
@@ -130,3 +133,12 @@ arc-status:
 
 docs-check:
 	python3 $(ROOT_DIR)/scripts/check-docs.py
+
+host-corr-install:
+	$(ROOT_DIR)/scripts/host-metrics/install-cron.sh
+
+host-corr-backup:
+	python3 $(ROOT_DIR)/scripts/host-metrics/archive_and_backup_s3.py
+
+host-corr-report:
+	python3 $(ROOT_DIR)/scripts/host-metrics/report_correlation.py --days $(or $(DAYS),7)

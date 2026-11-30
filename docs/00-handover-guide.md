@@ -21,7 +21,7 @@
   단일 물리 Mac 위에서 CPU·메모리·디스크·네트워크를 가상화해 서로 격리된 여러 리눅스 커널(VM)을 동시에 실행하는 계층이다. 이 프로젝트의 **유일한 하이퍼바이저는 `Tart` (내부 Apple VZ 커널 API)** 이다.
 * **왜 `Tart`인가?**
   `Tart v2.31.0`은 macOS 커널의 **`Apple Virtualization.framework (HVF)`** 하드웨어 가상화 가속을 직접 호출한다. QEMU/UTM 에뮬레이션이나 Docker Desktop 단일 리눅스 VM(컨테이너 기반 Kind)과 달리, **독립 리눅스 커널 7개를 `x86` 변환 손실 없는 네이티브 ARM64 속도로 구동**하므로 다중 `etcd` 쿼럼·커널 튜닝·`systemd`·네트워크 장애 주입을 프로덕션과 동일하게 검증할 수 있다.
-* **가상 스위치 & 실행 특성** ([scripts/ops-vm-ctl.sh](../scripts/ops-vm-ctl.sh#L32)):
+* **가상 스위치 & 실행 특성** ([scripts/ops-vm-ctl.sh](../scripts/ops-vm-ctl.sh#L290)):
   ```bash
   tart run <vm> --no-graphics --net-softnet-allow=0.0.0.0/0
   ```
@@ -224,7 +224,11 @@ make demo-velero    # Demo 5: dr-drill 네임스페이스+PVC 백업 -> 삭제 -
 make demo-ssh       # Demo 6: Vault SSH CA 5분 단기 인증서 발급 & 비등록 키·패스워드 인증 차단 검증
 ```
 
-* 세부 실행 절차는 [02. Demo 실행 가이드 (Runbook)](./02-demo-runbook.md), 스택 선택 이유는 [01. 아키텍처 및 기술 스택 선정 근거 (ADR)](./01-architecture-and-stack-adr.md), 스택별 도입 의도·역할·장애 영향은 [05. 기술스택별 사용 의도·역할 총람](./05-tech-stack-adoption-and-roles.md), 외부 요청 스트림 및 시스템 심층 검토는 [06. 외부 요청 스트림 & 현재 시스템 검토](./06-request-stream-and-system-review.md), 아키텍처 관점 Q&A(개발자 vs 시스템·옵스) 및 대규모 장애 GameDay 로드맵은 [07. 아키텍처 관점 Q&A & SRE GameDay 로드맵](./07-architecture-qa-and-gameday-roadmap.md), 실측 해결된 `26건`의 버그는 [03. 트러블슈팅 & 버그 로그](./03-troubleshooting-buglog.md), 실시간 웹 UI·CLI 캡처 증빙 16종은 [04. 실측 검증 & 캡처 증빙](./04-verification-evidence.md)을 참고한다.
+### 관련 문서 빠른 안내
+* **구축 · 데모 · 증빙**: [02. Demo 실행 가이드 (Runbook)](./02-demo-runbook.md) · [04. 실측 검증 & 캡처 증빙 20종(웹 UI 8 + ARM64 CLI 8 + x86_64 4)](./04-verification-evidence.md)
+* **아키텍처 · 스택**: [01. 아키텍처 및 기술 스택 선정 근거 (ADR)](./01-architecture-and-stack-adr.md) · [05. 기술스택별 사용 의도·역할 총람](./05-tech-stack-adoption-and-roles.md) · [06. 외부 요청 스트림 & 현재 시스템 검토](./06-request-stream-and-system-review.md)
+* **Q&A · GameDay · x86_64 이식**: [07. 아키텍처 관점 Q&A & SRE GameDay 로드맵](./07-architecture-qa-and-gameday-roadmap.md) · [08. ARM64 vs x86_64 아키텍처 차이 & 이식 가이드](./08-arm64-vs-x86-migration-guide.md)
+* **트러블슈팅**: [03. 트러블슈팅 & 버그 로그 35건(Mac 26건 + x86_64 이식 9건)](./03-troubleshooting-buglog.md)
 
 1. **재부팅 직후 `kubectl` 연결 실패 / VM 접속 불가** → `make reconcile` 실행.
 2. **`ExternalSecret` 오류 / SSH 인증서 서명 실패** → Vault `sealed` 여부 확인 (`curl -s http://$(cat .runtime/vm-ips/macprod-ops.ip):8200/v1/sys/health | jq '{initialized, sealed}'`) 후 `make reconcile`.

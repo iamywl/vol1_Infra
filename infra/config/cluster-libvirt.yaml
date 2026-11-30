@@ -50,7 +50,7 @@ versions:
   vault_image: "hashicorp/vault:1.18.3"
   haproxy_image: "haproxy:3.0-alpine"
 
-# Sized for 31 GiB host RAM + KSM (total VM allocation: 14 vCPU / 26.5 GiB RAM / 235 GB sparse NVMe)
+# Sized for 31 GiB host RAM + KSM (total VM allocation: 14 vCPU / 26.5 GiB RAM / 245 GiB sparse NVMe)
 nodes:
   - name: macprod-ops
     role: ops

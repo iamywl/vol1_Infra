@@ -1,6 +1,6 @@
 # 03. 구현 및 검증 중 발생한 트러블슈팅 & 버그 로그
 
-본 문서는 Option A(`Prod-in-a-Mac`)를 Apple M4 Max 환경에서 실제로 구축하고 6대 데모 및 콜드 부팅·Mac 절전 복귀까지 전수 검증하는 과정에서 **실제 발생한 오류·환경 제약·버전 비호환 26건**과 그 근본 원인, 적용한 해결책, 재발 방지 조치를 기록한다.
+본 문서는 Option A(`Prod-in-a-Mac`)를 Apple M4 Max 환경에서 구축·검증(26건)하고, 추가로 Ubuntu 24.04 x86_64(`libvirt/KVM`) 환경으로 마이그레이션(9건)하는 과정에서 **실제 발생한 오류·환경 제약·버전 비호환 35건**과 그 근본 원인, 적용한 해결책, 재발 방지 조치를 기록한다.
 
 ## 카테고리별 요약 인덱스
 
@@ -12,6 +12,7 @@
 | **콜드 부팅 · DR · CLI 복구** | `#15`, `#16`, `#17`, `#18`, `#20`, `#21`, `#22` | Ansible f-string/Jinja2, Vault `init.json` 절단 레이스, Rollouts 플러그인 오프라인 캐싱, Tempo `512Mi` OOM, Make `3.81`, SSH/`Unknown` 레이스, SeaweedFS `0바이트 .sdx` |
 | **Zero-Trust SSH CA** | `#23`, `#24`, `#25` | `50-cloud-init.conf` 우선순위(`10-` 선순위 교정), Vault `/public_key` 엔드포인트, `ops-vm-ctl.sh` `local` 스코프·Make `CMD` 인용 |
 | **Mac 절전 · 시계 동기화** | `#26` | Mac 절전 복귀 후 `chrony` `makestep 1 3` 한계로 7대 VM 24시간 지연 및 컨트롤러·CNPG 연쇄 Failover (`10-macprod-makestep.conf`로 해결) |
+| **ARM64 → x86_64 KVM 이식** | `#27`~`#35` | GNU Make 4.3 `SHELL`, Ubuntu `dash` `pipefail`, 병렬 `virt-install` 풀 경합, `cloud-init` `admin` 그룹 충돌, UFW/AppArmor, Terraform 1.17 S3 STS, CP `2560 MiB` 메모리 스래싱+KSM, `ssh -n` stdin 소비, ArgoCD 5회 재시도/`initdb` 백오프 정체 |
 
 ---
 
@@ -304,3 +305,106 @@
 - **해결**:
   1. [roles/common/tasks/main.yml](../infra/ansible/roles/common/tasks/main.yml)과 [04-reconcile-ip-drift.yml](../infra/ansible/playbooks/04-reconcile-ip-drift.yml)에 `/etc/chrony/conf.d/10-macprod-makestep.conf`(`makestep 1.0 -1`)를 배포해 부팅 후 언제든 1초 이상 오차 시 즉시 Step 보정하도록 영구 반영하고, 복구 플레이북 실행마다 `chronyc -a makestep`을 수행하도록 보강했다.
   2. 운영 중 `+24h` 급변 리스 쇼크를 피하기 위해 `make stop && make reconcile`을 실행한 결과, 전 7대 VM 시계가 Mac 호스트 UTC(`2026-11-28 01:06:07 UTC`)와 `0.0005s` 이내(`chrony_sys_time`)로 동기화되었고 `85/85` 파드 Ready, `14/14` ArgoCD Healthy, `order-db 3/3 Healthy`, `order /healthz -> 200`, `make demo-ssh` 통과를 검증했다.
+
+---
+
+### Bug #27. Ubuntu 호스트 `make` 미설치 및 GNU Make 4.3의 `SHELL := /usr/bin/env bash` 실행 실패 (`Error 127`)
+- **발생 단계**: Ubuntu 24.04(`x86_64`) 서버 클론 직후 `make doctor` 실행 (`2026-11-30`)
+- **관찰 현상**:
+  ```text
+  bash: line 55: make: command not found
+  # make 패키지 설치 후 재실행 시:
+  make: /usr/bin/env bash: No such file or directory
+  make: *** [Makefile:43: doctor] Error 127
+  ```
+- **원인**: Ubuntu 최소 서버 환경에는 `make`가 기본 설치되어 있지 않으며, Linux `GNU Make 4.3`은 공백이 포함된 `SHELL := /usr/bin/env bash`를 인자 분할 없이 단일 파일 경로(`"/usr/bin/env bash"`)로 `execve` 호출한다(macOS `Make 3.81`과 다른 동작).
+- **해결**: Ubuntu 호스트에 `make`를 설치하고, [Makefile](../Makefile#L1)의 `SHELL` 선언을 `SHELL := /bin/bash`로 변경(`2df4b19`)해 macOS와 Linux 양쪽에서 동일하게 동작하도록 수정했다.
+
+---
+
+### Bug #28. Ubuntu `/bin/sh`(`dash`)에서 Terraform `local-exec` `set -euo pipefail` 실패
+- **발생 단계**: `make tf-vms` (`infra/terraform/local-libvirt` 최초 `terraform apply`)
+- **관찰 현상**:
+  ```text
+  null_resource.ssh_keypair (local-exec): Executing: ["/bin/sh" "-c" "set -euo pipefail\n..."]
+  null_resource.ssh_keypair (local-exec): /bin/sh: 1: set: Illegal option -o pipefail
+  ```
+- **원인**: Terraform `provisioner "local-exec"`는 `interpreter` 미지정 시 기본 `/bin/sh -c`로 실행된다. macOS의 `/bin/sh`는 `-o pipefail`을 허용하지만 Ubuntu의 `/bin/sh`는 엄격한 POSIX 셸인 **`dash`** 이므로 `pipefail` 옵션을 거부한다.
+- **해결**: [local-libvirt/main.tf](../infra/terraform/local-libvirt/main.tf#L31)의 모든 `local-exec`(create/destroy 총 6곳)에 `interpreter = ["bash", "-c"]`를 명시해(`13005aa`) `dash` 의존성을 제거했다.
+
+---
+
+### Bug #29. Terraform 7-VM 병렬 `virt-install` 시 `libvirt` 스토리지 풀·캐시 디렉터리 생성 경합
+- **발생 단계**: `make tf-vms` (`null_resource.vm_create` 7개 동시 실행)
+- **관찰 현상**: 7대 중 `macprod-cp-1`에서 아래 오류로 실패하고 나머지 6대에도 캐시 디렉터리 경고 발생:
+  ```text
+  Error setting up logfile: Could not create directory /root/.cache/virt-manager: [Errno 17] File exists
+  ERROR    Error: --disk path=/var/lib/libvirt/images/macprod/macprod-cp-1.qcow2,...:
+           Could not define storage pool: operation failed: pool 'macprod' already exists with uuid 26802263-4c62-4cb4-b2b0-427969a84277
+  ```
+- **원인**: Terraform이 7개 `vm_create`를 병렬 호출하면서, `/var/lib/libvirt/images/macprod`를 처음 접한 `virt-install` 프로세스들이 동시에 `macprod` 디렉터리 스토리지 풀 정의와 `/root/.cache/virt-manager` 생성을 시도해 레이스 컨디션이 발생했다.
+- **해결**: [ops-vm-ctl.sh](../scripts/ops-vm-ctl.sh#L133-L156)의 순차 선행 단계 `ensure_base_image()`에서 `macprod` 풀과 `/root/.cache/virt-manager`를 미리 정의·시작하고, [create_vm()](../scripts/ops-vm-ctl.sh#L254-L260)에서 `virt-install` 실행마다 `XDG_CACHE_HOME=/tmp/virt-cache-${vm}`으로 로그 캐시 경로를 격리했다(`51f6d7f`).
+
+---
+
+### Bug #30. Ubuntu 24.04 Cloud Image 기존 `admin` 그룹 충돌로 `cloud-init` 계정 생성 실패 (`Permission denied` / `Login incorrect`)
+- **발생 단계**: `make tf-vms` (`null_resource.vm_boot_and_ssh` 7분간 타임아웃)
+- **관찰 현상**:
+  1. 7개 VM 모두 `virsh net-dhcp-leases` 상 `192.168.67.10`~`.23` 정적 IP를 받았고 시리얼 콘솔에 `macprod-ops login:` 까지 부팅되었으며 `cloud-init v.26.1`도 `DataSourceNoCloud [seed=/dev/sr0]`를 `8.61s` 만에 정상 종료했다.
+  2. 그럼에도 `ssh -i ~/.ssh/macprod_ed25519 admin@192.168.67.10`과 시리얼 콘솔 `admin / admin` 로그인이 모두 거부(`Permission denied (publickey,password)` / `Login incorrect`)되었다.
+- **원인**: Ubuntu 24.04 Noble 클라우드 이미지(`/etc/group`)에 이미 시스템 그룹 `admin`이 존재하지만, `cloud-init` `user-data`의 `users:` 항목에 `primary_group: admin`이 없으면 `useradd admin`이 동일 이름 그룹 생성 충돌을 일으켜 `admin` 계정 자체가 생성되지 않는다.
+- **해결**: [ops-vm-ctl.sh](../scripts/ops-vm-ctl.sh#L211-L237)의 `create_vm()` `user-data` 템플릿 최상위에 `groups: [admin]`을, 사용자 항목에 `primary_group: admin`(`--gid admin`)을 명시해(`74c2556`) 7대 VM 재생성 시 `uid=1000(admin)` 생성 및 SSH 키 로그인을 통과했다.
+
+---
+
+### Bug #31. Ubuntu `UFW` `FORWARD=DROP` 브리지 차단 & `AppArmor(libvirt-qemu)` 이미지 접근 제한
+- **발생 단계**: Ubuntu 호스트 네트워크·스토리지 사전 설계 및 방화벽 점검
+- **관찰 현상**:
+  1. `sudo ufw status` 확인 결과 `Status: active` 상태에서 `tailscale0`만 허용되고 `virbr-macprod`가 허용되지 않아 기본 `FORWARD=DROP` 정책이 KVM 게스트의 DHCP/DNS 및 외부 인터넷 통신을 차단할 위험이 확인되었다.
+  2. Ubuntu 호스트 홈 디렉터리(`/home/ywlee`) 기본 권한은 `0750`이며 `AppArmor` 프로파일(`libvirt-qemu`)이 비표준 경로의 `.qcow2`/`.iso` 읽기를 차단한다.
+- **해결**:
+  1. 브리지 범위로 한정한 UFW 규칙 3건(`ufw allow in on virbr-macprod`, `ufw route allow in/out on virbr-macprod`)을 적용했다.
+  2. [cluster-libvirt.yaml](../infra/config/cluster-libvirt.yaml#L15) `pool_dir`을 `/var/lib/libvirt/images/macprod`(`0755`, 이미지 소유 `libvirt-qemu:kvm`, 모드 `0664`)로 배치해 VM 내 외부 인터넷(`VM_INTERNET_OK`) 및 KVM 접근을 보장했다.
+
+---
+
+### Bug #32. Ubuntu `Terraform v1.17.2`의 S3 백엔드 AWS STS 계정 검증 강제 (`403 InvalidClientTokenId`)
+- **발생 단계**: `make platform` (`bootstrap-all.sh sync-platform` 내 Layer-2 `terraform init`)
+- **관찰 현상**:
+  ```text
+  Error: Retrieving AWS account details: AWS account ID not previously found and failed retrieving via all available methods.
+  * retrieving caller identity from STS: operation error STS: GetCallerIdentity, https response error StatusCode: 403, api error InvalidClientTokenId
+  ```
+- **원인**: 로컬 Mac(`Terraform v1.5.7`)과 달리 Ubuntu apt 저장소가 설치한 `Terraform v1.17.2`의 신규 S3 백엔드 구현은 `skip_credentials_validation = true`만으로는 부족하고, 명시적으로 `skip_requesting_account_id = true`가 없으면 AWS STS `GetCallerIdentity`를 호출해 SeaweedFS S3와 충돌한다.
+- **해결**: [platform-state/main.tf](../infra/terraform/platform-state/main.tf#L13) `backend "s3"` 블록에 `skip_requesting_account_id = true`를 추가(`42c3bb9`)해 `Terraform v1.5.7`(Mac)과 `v1.17.2`(Ubuntu) 양쪽 호환을 확보했다.
+
+---
+
+### Bug #33. `31 GiB` 호스트 이식 시 Control Plane(`2,560 MiB`) 메모리 고갈·스래싱 & Linux KSM 튜닝
+- **발생 단계**: `make platform` 직후 ArgoCD 14개 애플리케이션 동시 수렴 (`2026-11-30`)
+- **관찰 현상**:
+  1. `ubuntu` 호스트 `load average: 18.21`, `kubectl` 호출 시 `net/http: TLS handshake timeout` 반복, `macprod-cp-1`/`cp-2` SSH 배너 타임아웃 발생.
+  2. 호스트 메모리(`avail 5.5 GiB`)와 워커 3대(`5,120 MiB` 중 `used 1.5 GiB / avail 3.3 GiB`)는 여유가 있었으나, **`macprod-cp-1..3`(`2,560 MiB`) 내부는 `Mem: 2.4Gi used 2.4Gi / avail 34Mi`, `load average 16.99`** 로 페이지 캐시가 완전히 고갈되어 있었다.
+- **원인**: K8s 노드는 `swapoff -a` 상태이므로 `2,560 MiB` 할당 시 커널 제외 가용량이 `2.4 GiB`에 불과하다. 14개 앱의 대규모 CRD watch 캐시를 보유한 `kube-apiserver`와 `etcd`·컨트롤러·`cilium`·`promtail`이 동시에 기동하면서 `2.4 GiB`를 초과해 디스크 페이지 폴트 스래싱에 빠졌다. 또한 호스트 Linux KSM 기본 `pages_to_scan=100`은 7대 VM 중복 페이지 병합이 느려 초기 `pages_sharing=0`에 머물렀다.
+- **해결**:
+  1. [cluster-libvirt.yaml](../infra/config/cluster-libvirt.yaml#L53-L106)에서 유휴 상태였던 `ops`(`3,072 → 2,560 MiB`)와 `wk-1..3`(`5,120 → 4,352 MiB`) 여유분을 회수해 `cp-1..3`을 **`3,840 MiB`** 로 재분배(총 `26.5 GiB`)했다.
+  2. [ops-vm-ctl.sh](../scripts/ops-vm-ctl.sh#L638-L662)에 `sync-resources`(`virsh setmaxmem`/`setmem --config`) 서브커맨드를 추가해 클러스터 파괴 없이 VM 메모리를 리사이즈했다(`c51ff29`).
+  3. 호스트 `/etc/tmpfiles.d/ksm.conf`로 KSM을 `run=1`, `pages_to_scan=2000`, `sleep_millisecs=50`으로 튜닝한 결과 해결 직후 **`pages_sharing=1,603,858`**(호스트 `avail 11 GiB`)를 거쳐 정상 상태(`full_scans=46`) 기준 **`pages_sharing=1,993,442` (`7.60 GiB` 절감)** · 호스트 **`avail 12.36 GiB`** 로 안정화되었다.
+
+---
+
+### Bug #34. `ops-vm-ctl.sh` `while` 루프 내 `ssh` 표준 입력 가로채기로 `start-all`/`stop-all` 조기 종료
+- **발생 단계**: 메모리 리밸런싱 후 `make reconcile` 실행
+- **관찰 현상**: `start-all`이 `macprod-ops -> 192.168.67.10 (ssh ready)` 한 줄만 출력하고 나머지 `cp-1..3`, `wk-1..3` 대기 없이 즉시 종료해, 후속 Ansible이 부팅 중인 `wk-1..3`에서 `Connection refused`로 `unreachable=1` 실패했다.
+- **원인**: [ops-vm-ctl.sh](../scripts/ops-vm-ctl.sh#L381-L386) `wait_ssh()` 내부의 `ssh ... "true"` 명령이 `-n` 없이 실행되면서, 바깥 `while IFS= read -r vm ... < <(vm_names)` 루프의 표준 입력에 남은 6개 VM 이름 스트림을 전부 읽어 소모해 버렸다. (`stop-all` 내 `macprod-ops` flush `ssh` 및 `vctl_virsh`도 동일 잠재 위험 보유)
+- **해결**: `wait_ssh()`와 `stop-all`의 `ssh` 호출에 `-n` 플래그를, `vctl_virsh()` 래퍼에 `</dev/null` 리다이렉션을 추가(`e7311be`)해 전 7대 VM `(ssh ready)` 확인 후 `04-reconcile-ip-drift.yml` `failed=0 unreachable=0`을 달성했다.
+
+---
+
+### Bug #35. 초기 CP 스래싱 잔여 상태 — ArgoCD `platform-configs` 5회 재시도 정체 & `order-db-1-initdb` 백오프 고착
+- **발생 단계**: Bug #33 해결 후 클러스터 14대 앱 수렴 점검
+- **관찰 현상**: `11/14` 앱까지 수렴한 뒤 `platform-configs`가 `OutOfSync`, `cnpg-cluster`/`order-service`가 `Degraded` 상태에서 멈추고 `order-db-1-initdb-st2v4` 파드가 `PodInitializing`으로 진행되지 않았다.
+- **원인**:
+  1. 초기 `cp-1..3` 스래싱 시점에 `platform-configs`가 `kyverno` 웹훅 준비 전 동기화를 5번 실패하면서 `retry.limit: 5`에 걸려 ArgoCD 자동 재시도가 멈췄고, 결과적으로 `ClusterSecretStore/vault-backend`가 생성되지 않았다.
+  2. 이후 `platform-configs` 수동 동기화로 시크릿(`order-db-app-creds`, `order-service-env`)이 즉시 생성되었으나, 이미 30분 넘게 시크릿 누락 실패를 누적한 `order-db-1-initdb-st2v4` 파드는 `kubelet`의 장기 백오프에 고착되어 있었다.
+- **해결**: `kubectl -n argocd patch application platform-configs`로 수동 sync 연산을 트리거해 `ClusterSecretStore/vault-backend`를 복구하고, 백오프에 묶인 `order-db-1-initdb` 파드 1개만 삭제·재생성해 **`14/14 Synced/Healthy`, 비준비 파드 `0`, HTTP E2E / `Demo 1` / `Demo 6` 전체 통과**를 검증했다.

@@ -31,17 +31,18 @@ Apple Silicon Mac (`Apple M4 Max`, 16코어, `128 GB` RAM) 위에서 **클라우
 1. **[00. 인프라 인수인계 & 운영 가이드](./docs/00-handover-guide.md)** — **Bottom-Up 마스터 가이드** (L0→L6 계층 해설, VM별 스펙·상주 스택·정의 파일 매핑, 기술스택 역할 총람, `make doctor -> make up`, 재부팅·시계 복구, Vault SSH CA, 접속 치트시트)
 2. **[01. 아키텍처 및 기술 스택 선정 근거 (ADR)](./docs/01-architecture-and-stack-adr.md)** — 계층별 기술 스택 선택 이유, 대안 비교(Tart, SeaweedFS, Zot, `k6`, Vault SSH CA, Kyverno CEL), AWS EKS Cloud Parity 매핑
 3. **[02. Demo 실행 가이드 (Runbook)](./docs/02-demo-runbook.md)** — `make up` 구축, **6대 실전 장애·배포·보안·복구·SSH CA 데모**, `k6` 부하, 관측성 API 조회 절차
-4. **[03. 트러블슈팅 & 버그 로그](./docs/03-troubleshooting-buglog.md)** — 구축·콜드 부팅 복구·SSH CA·Mac 절전 시계 동기화까지 실제로 만나 해결한 **26건**의 버그·환경 제약 전수 기록
-5. **[04. 실측 검증 & 실시간 웹 UI·CLI 캡처 증빙](./docs/04-verification-evidence.md)** — `make reconcile` → `Demo 1`~`Demo 6` → `k6` 부하 → **8개 웹 UI 브라우저 실물 캡처 + 8개 CLI 실행 캡처** 전수 모음 ([docs/captures/](./docs/captures/))
+4. **[03. 트러블슈팅 & 버그 로그](./docs/03-troubleshooting-buglog.md)** — Mac 구축·복구·SSH CA·시계 동기화(26건) 및 Ubuntu x86_64 `libvirt` 이식(9건)까지 실제로 만나 해결한 **35건**의 버그·환경 제약 전수 기록
+5. **[04. 실측 검증 & 실시간 웹 UI·CLI 캡처 증빙](./docs/04-verification-evidence.md)** — `make reconcile` → `Demo 1`~`Demo 6` → `k6` 부하 → **8개 웹 UI 브라우저 캡처 + 8개 CLI 캡처(`ARM64`) + 4개 `x86_64` 이식 캡처** 전수 모음 ([docs/captures/](./docs/captures/))
 6. **[05. 기술스택별 사용 의도 · 역할 · 운영 영향 총람](./docs/05-tech-stack-adoption-and-roles.md)** — L0~L6 전 기술스택 각각의 도입 의도, 핵심 역할, 대안 비교, 포트·정의 위치, 장애 시 영향
 7. **[06. 외부 요청 스트림 & 현재 시스템 심층 검토](./docs/06-request-stream-and-system-review.md)** — 외부 HTTP 요청 데이터·4갈래 관측성·제어평면·SSH 스트림 추적 + `2026-11-28` 실측 헬스체크 및 구조적 개선 백로그(`P0~P2`)
 8. **[07. 아키텍처 관점 Q&A · 시스템 검토 요약 & SRE GameDay 로드맵](./docs/07-architecture-qa-and-gameday-roadmap.md)** — 세션 작업 타임라인, 개발자 vs 시스템·옵스 2관점·3도메인 구조 Q&A, 외부 요청·시스템 약점 요약, 대규모 복합 장애 5대 GameDay 실험 설계
+9. **[08. ARM64(Apple Silicon) vs x86_64(Ubuntu KVM) 아키텍처 차이 & 이식 가이드](./docs/08-arm64-vs-x86-migration-guide.md)** — `arm64`/`Tart` vs `x86_64`/`libvirt` 차이를 CPU ISA·OS/하이퍼바이저·자원 예산 3축으로 정리하고, 이식 난관 9건(`Bug #27`~`#35`)·KSM/스토리지/`k6` 최적화 정량 메트릭·실물 캡처 4종 수록
 
 ---
 
 ## 3. 빠른 시작 (`Makefile`)
 
-단일 SSOT 설정은 [infra/config/cluster.yaml](./infra/config/cluster.yaml)에서 관리한다.
+단일 SSOT 설정은 macOS(`Tart ARM64`)용 [infra/config/cluster.yaml](./infra/config/cluster.yaml) 및 Ubuntu(`libvirt x86_64`)용 [infra/config/cluster-libvirt.yaml](./infra/config/cluster-libvirt.yaml)에서 관리하며 `Makefile`이 호스트 OS에 따라 자동 선택한다.
 
 ```bash
 # 1) 호스트 사전 요구사항 점검 (CPU/RAM/필수 CLI 10종 + pyyaml)

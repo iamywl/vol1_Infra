@@ -1,6 +1,8 @@
 # 04. 실측 검증 & 실시간 웹 UI · CLI 캡처 증빙 (Verification Evidence)
 
-본 문서는 `2026-11-27` 기준 **`make stop` → `make reconcile` 콜드 재기동 → `Demo 1`~`Demo 6` 전 시나리오 → `k6` 30 VU 부하 테스트 → 전체 웹 대시보드 UI 브라우저 실물 접속**까지 전 과정을 실제로 실행하며 확보한 **실시간 웹 UI 브라우저 캡처 8종**과 **CLI 실행 로그 캡처 8종**을 정리한 증빙 아카이브이다.
+본 문서는 두 환경에 대한 실물 검증 캡처 **총 20종**을 수록한 증빙 아카이브이다.
+* **Apple M4 Max (`ARM64` · `2026-11-27`)**: `make stop` → `make reconcile` 콜드 재기동 → `Demo 1`~`Demo 6` → `k6` 30 VU 부하 테스트 → 전체 웹 대시보드 UI 브라우저 실물 접속으로 확보한 **실시간 웹 UI 브라우저 캡처 8종 + CLI 캡처 8종(총 16종)**
+* **Ubuntu 24.04 KVM (`x86_64` · `2026-11-30`)**: `libvirt` 이식 후 재현한 클러스터 수렴, Linux KSM/`qcow2` 정량 메트릭, 동일 `k6` 30 VU 부하, `Demo 6`/`Demo 1` **실물 CLI 캡처 4종** (Section 3)
 
 ---
 
@@ -75,3 +77,18 @@
 ### 2-8. `macprod-ops` Bastion `k6` 부하 테스트 (`30 VU · 45s`)
 * **결과**: `3,796` 요청 (`83.77 req/s`), **`100.00%` 체크 통과 (`3,796/3,796`, 실패율 `0.00%`)**, **`p(95)=297.35ms` (`avg=196.35ms`)**.
 ![CLI k6 Load Test](./captures/cli-08-k6-load.png)
+
+---
+
+## 3. `x86_64` (Ubuntu 24.04 KVM/libvirt) 이식 실물 검증 캡처 (`docs/captures/x86-*`, `2026-11-30`)
+
+`Intel i5-8500 (6C / 31 GiB RAM)` Ubuntu 호스트로 이식한 뒤 동일 환경에서 재현한 클러스터 수렴, KSM·`qcow2` 정량 메트릭, 동일 `k6` 부하(`--vus 30 --duration 45s`), `Demo 6`/`Demo 1` 실물 캡처이다. 상세 수식과 트러블슈팅은 [08. ARM64 vs x86_64 아키텍처 차이 & 이식 가이드](./08-arm64-vs-x86-migration-guide.md)에 정리되어 있다.
+
+* **3-1. KVM 7-VM · K8s `6/6 Ready` · ArgoCD `14/14 Synced/Healthy` (`NON_READY=0`)**
+  ![x86 KVM Cluster and ArgoCD](./captures/x86-01-kvm-cluster-and-argocd.png)
+* **3-2. 호스트 메모리 · Linux KSM (`7.60 GiB` 절감) · QEMU RSS · `qcow2` 실사용 (`41G / 245G`, `-83.3%`)**
+  ![x86 Host Memory KSM QEMU RSS and qcow2](./captures/x86-02-ksm-memory-and-qcow2-metrics.png)
+* **3-3. `macprod-ops` `k6` 동일 부하 (`1,296/1,296`, 실패율 `0.00%`, `28.29 req/s`) & HAProxy `wk-1..3` 균등 분산 (`+432×3`)**
+  ![x86 k6 Load Benchmark and HAProxy Session Delta](./captures/x86-03-k6-load-benchmark.png)
+* **3-4. `make demo-ssh` (Vault SSH CA) & `make demo-ha` (`cp-2` 강제 정지 `38/40 OK`, `etcd` `77 MB` S3 업로드)**
+  ![x86 Demo 6 Vault SSH CA and Demo 1 3-Master HA](./captures/x86-04-demos-ha-and-ssh-ca.png)

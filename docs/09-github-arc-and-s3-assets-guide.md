@@ -78,6 +78,7 @@ sequenceDiagram
    * 모든 Scale Set은 `minRunners: 0`, `maxRunners: 2`로 구성해 평상시 러너 파드 점유 메모리가 **`0 MiB`** 이다.
 2. **인바운드 포트 개방 불필요 (`Outbound HTTPS :443`)**:
    * 리스너 파드가 GitHub API(`api.github.com`)로 아웃바운드 Long-Poll 세션을 유지하므로 공유기 포트포워딩이나 인바운드 방화벽 오픈 없이 동작한다.
+   * 맥북↔우분투 SSH/Tailscale 및 내부망(`virbr-macprod`) 전체 연결 구조는 [11. 맥북↔우분투 연결·네트워크 토폴로지](./11-mac-ubuntu-topology-and-network-guide.md)에 정리되어 있다.
 3. **Kyverno 정책 및 DinD 네이티브 사이드카 호환성**:
    * `platform/gitops/components/platform-configs/kyverno-policies.yaml`의 3종 `ValidatingPolicy`(`disallow-latest-tag`, `require-resource-requests-limits`, `disallow-privilege-escalation`)는 **`namespaceSelector: apps`로 한정**되어 있으므로 `arc-runners` 네임스페이스의 `docker:dind` (`privileged: true`) 컨테이너와 충돌하지 않는다.
    * `runner-scale-set-values.yaml`에서 `containerMode.type: "dind"`만 지정하고 `template.spec`를 덮어쓰지 않아, Chart `v0.15.1`이 제공하는 `init-dind-externals` + `dind` (`restartPolicy: Always` 네이티브 사이드카) + `DOCKER_HOST=unix:///var/run/docker.sock` 구성을 손상 없이 그대로 활용했다.

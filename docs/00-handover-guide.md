@@ -243,7 +243,8 @@ make demo-ssh       # Demo 6: Vault SSH CA 5분 단기 인증서 발급 & 비등
 * **구축 · 데모 · 증빙**: [02. Demo 실행 가이드 (Runbook)](./02-demo-runbook.md) · [04. 실측 검증 & 캡처 증빙 22종(웹 UI 8 + ARM64 CLI 8 + x86_64 6)](./04-verification-evidence.md)
 * **아키텍처 · 스택**: [01. 아키텍처 및 기술 스택 선정 근거 (ADR)](./01-architecture-and-stack-adr.md) · [05. 기술스택별 사용 의도·역할 총람](./05-tech-stack-adoption-and-roles.md) · [06. 외부 요청 스트림 & 현재 시스템 검토](./06-request-stream-and-system-review.md)
 * **Q&A · GameDay**: [07. 아키텍처 관점 Q&A & SRE GameDay 로드맵](./07-architecture-qa-and-gameday-roadmap.md)
-* **x86_64 이식 · ARC · 비용**: [08. ARM64 vs x86_64 이식 가이드](./08-arm64-vs-x86-migration-guide.md) · [09. GitHub ARC & S3 가이드](./09-github-arc-and-s3-assets-guide.md) · [10. GitHub 비용 분석 & 절감 추산서](./10-github-cost-and-savings-analysis.md)
+* **x86_64 이식 · ARC**: [08. ARM64 vs x86_64 이식 가이드](./08-arm64-vs-x86-migration-guide.md) · [09. GitHub ARC & S3 가이드](./09-github-arc-and-s3-assets-guide.md)
+* **비용 · 네트워크 연결**: [10. GitHub 비용 분석 & 절감 추산서](./10-github-cost-and-savings-analysis.md) · [11. 맥북↔우분투 연결·토폴로지](./11-mac-ubuntu-topology-and-network-guide.md)
 * **트러블슈팅**: [03. 트러블슈팅 & 버그 로그 35건(Mac 26건 + x86_64 이식 9건)](./03-troubleshooting-buglog.md)
 
 1. **재부팅 직후 `kubectl` 연결 실패 / VM 접속 불가** → `make reconcile` 실행.

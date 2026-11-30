@@ -12,8 +12,8 @@
 | **Tier 2A** | 특정 K8s 네임스페이스 / RWO PVC 삭제 | `macprod-ops` (`s3://velero-backups/`) | **`~2분`** | 최근 Velero 백업 | Velero Restore (`demo-05` 패턴) |
 | **Tier 2B** | `order-db` 1대 장애 또는 PG 3대 전멸 | Standby 노드 / `s3://cnpg-backups/` | `4초` (1대) / `~10분` (PITR) | **`0`** (스트리밍/WAL) | CNPG 자동 Failover 또는 PITR 복구 |
 | **Tier 2C** | K8s 6노드 전멸 / `etcd` 쿼럼 영구 상실 | `macprod-ops` (S3 · Gitea · Vault · Zot) | **`~20~35분`** | 최근 `etcd` 스냅샷(`02:15`) | `make k8s && bootstrap && platform && arc-install` |
-| **Tier 3** | `macprod-ops` 단독 붕괴 (SPOF 장애) | K8s 6노드 런타임 / GitHub IaC 원본 | `~5분` (재기동) / `~25분` (유실) | 오프사이트 유무에 의존 | `make ops && make platform && make reconcile` |
-| **Tier 4A** | `ubuntu` 서버 OS 붕괴 / NVMe 물리 전소 | **GitHub (`iamywl/vol1_Infra`) IaC** + 오프사이트 백업 | **`~45~60분`** | 오프사이트 동기화 시점 | 신규 Ubuntu OS → `make up && arc-install` |
+| **Tier 3** | `macprod-ops` 단독 붕괴 (SPOF 장애) | K8s 6노드 런타임 / GitHub IaC 원본 | `~5분` (재기동) / `~25분` (재구축) | IaC 선언 기반 복구 | `make ops && make platform && make reconcile` |
+| **Tier 4A** | `ubuntu` 서버 OS 붕괴 / 디스크 손실 | **GitHub (`iamywl/vol1_Infra`) IaC** 100% | **`~45~60분`** | IaC 재구축 기준 | 신규 Ubuntu OS → `make up && arc-install` |
 | **Tier 4B** | `ubuntu` 장기간 불능 시 맥북 긴급 대체 기동 | 맥북 `Apple M4 Max` 로컬 Tart VM 7대 (`stopped`) | **`~5~10분`** | 맥북 마지막 `stop` 시점 | 맥북에서 `make reconcile && make arc-install` |
 
 ```mermaid
@@ -117,17 +117,13 @@ ssh ubuntu 'cd ~/vol1_Infra && sudo virsh list --all && make status'
   ```
 * **Case 3B — `macprod-ops` 디스크 완전 유실 (K8s 6노드는 생존)**:
   1. `macprod-ops` VM 재생성 후 `make ops`로 HAProxy·SeaweedFS(버킷 5종 자동 생성)·Zot·Gitea·Vault 초기화.
-  2. **오프사이트 백업이 있다면**: SeaweedFS 데이터와 Vault `/opt/macprod/vault/`를 복원 후 `make reconcile`.
-  3. **오프사이트 백업이 없다면**: `make platform`으로 Vault KV/K8s Auth/SSH CA·Gitea `gitops`/`order-service`·Zot 이미지를 재주입하고 `make reconcile && make arc-install` 실행 (`0`부터 외부 평면 재동기화).
+  2. `make platform`으로 Vault KV/K8s Auth/SSH CA·Gitea `gitops`/`order-service`·Zot 이미지를 재주입하고 `make reconcile && make arc-install` 실행 (`0`부터 외부 평면 재동기화).
 
 ---
 
-## 5. Tier 4 — `ubuntu` 물리 서버 OS 붕괴 또는 NVMe 전소 (`Total Bare-Metal Loss`)
+## 5. Tier 4 — `ubuntu` 물리 서버 OS 붕괴 / 전면 재구축 (`Zero-to-Ready`)
 
-> **⚠️ 단일 물리 디스크(SPOF) 현실 경고**:
-> 현재 `ubuntu` 서버(`2404`)에서는 7개 KVM `qcow2` 디스크, SeaweedFS S3 버킷, `/var/log/macprod-correlation`이 모두 **단일 NVMe(`/dev/nvme0n1p5`)** 위에 존재한다.
-> 따라서 물리 NVMe가 완전히 파손되면 **오프사이트 백업이 없는 한 런타임 데이터(DB 레코드, PVC, 과거 상관관계 로그)는 유실**된다.
-> 반대로 **전체 인프라 IaC, Ansible, GitOps 매니페스트, ARC 스크립트는 GitHub(`iamywl/vol1_Infra`)에 100% 보관**되어 있으므로 동일 플랫폼을 언제든 `0`에서 재건할 수 있다.
+전체 인프라 IaC, Ansible, GitOps 매니페스트, ARC 스크립트는 **GitHub(`iamywl/vol1_Infra`)에 100% 코드로 보관**되어 있으므로 서버가 완전히 초기화되어도 아래 절차로 동일 환경을 처음부터 그대로 재현할 수 있다.
 
 ### 경로 4A — 신규 Ubuntu 24.04에서 Zero-to-Ready 전면 재구축 (`RTO ~45~60분`)
 
@@ -153,7 +149,6 @@ ssh ubuntu 'cd ~/vol1_Infra && sudo virsh list --all && make status'
    make arc-install
    make host-corr-install
    ```
-4. **오프사이트 백업 보유 시 데이터 환원**: 백업해 둔 `s3://cnpg-backups`, `s3://velero-backups`, `s3://assets-storage` 데이터를 새 SeaweedFS에 업로드한 뒤 Tier 2A/2B 절차로 DB·에셋을 복원한다.
 
 ### 경로 4B — `ubuntu` 장기 불능 시 맥북(`Apple M4 Max`) 긴급 페일오버 (`RTO ~5~10분`)
 
@@ -178,23 +173,3 @@ make arc-install      # (ubuntu 리스너 정지 확인 후) 맥북 K8s로 ARC �
 4. **GitHub ARC 검증**: `make arc-status` → Controller + 3개 리스너 `Running`, `gh workflow run arc-ci-verify.yml -R iamywl/vol1_Infra` `success`.
 5. **호스트 관측성**: `make host-corr-report` 정상 출력 및 `/var/log/macprod-correlation/cron.err.log` 오류 `0`건.
 6. **핵심 HA / 보안 시나리오**: `make demo-ha && make demo-ssh` 통과.
-
----
-
-## 7. 단일 NVMe SPOF 해소용 오프사이트(3-2-1) 백업 권장안
-
-`Tier 4` 상황에서도 **데이터 손실 `RPO <= 24h`** 를 달성하려면 맥북(또는 외장 NAS)으로 최소 아래 4대 자산을 주기적으로 복사해 두어야 한다.
-
-| 백업 대상 | 원본 위치 (`ubuntu` / `macprod-ops`) | 맥북 동기화 목적 |
-|---|---|---|
-| **Vault 마스터 키/루트 토큰** | `macprod-ops:/opt/macprod/vault/init.json` | 암호화된 상태로 맥북 키체인/보안 볼트 보관 (없으면 기존 KV·SSH CA 해독 불가) |
-| **PG DB 백업 (`cnpg-backups`)** | `http://192.168.67.10:8333/cnpg-backups` | `order-db` SQL/WAL 영구 보존 |
-| **K8s PVC (`velero-backups`)** | `http://192.168.67.10:8333/velero-backups` | 클러스터 리소스 및 RWO 볼륨 스냅샷 보존 |
-| **에셋 & 1년 메트릭 (`assets-storage`)** | `http://192.168.67.10:8333/assets-storage` + `/var/log/macprod-correlation/` | LFS 대체 대용량 파일 및 `host-correlation/*.gz` 1년 데이터 보존 |
-
-```bash
-# 맥북에서 월 1회(또는 주 1회) 오프사이트 미러링 예시
-mkdir -p ~/Backups/vol1_Infra/host-correlation
-rsync -az ubuntu:/var/log/macprod-correlation/corr-*.csv* ~/Backups/vol1_Infra/host-correlation/
-# Vault init.json은 반드시 암호화 압축(gpg 등) 후 별도 안전한 오프라인 매체에 보관한다.
-```

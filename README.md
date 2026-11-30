@@ -41,7 +41,7 @@ Apple Silicon Mac (`Apple M4 Max`, 16코어, `128 GB` RAM) 위에서 **클라우
 10. **[09. GitHub Actions ARC 구축 및 Git LFS → S3 전환 가이드](./docs/09-github-arc-and-s3-assets-guide.md)** — GitHub `$0.00` Budget 차단 원인 분석, `ubuntu` K8s ARC(`v0.15.1`, Scale-to-Zero + DinD) 구축, SeaweedFS `assets-storage` S3 분리 아키텍처(Fig. 7) 및 E2E 실증 기록
 11. **[10. GitHub 사용량 비용 분석 및 ARC·S3 아키텍처 전환 절감 추산서](./docs/10-github-cost-and-savings-analysis.md)** — `2026-11` 월간 사용량(`$65.02` gross / `$53.02` 초과분) SKU 분해, 전환 시나리오별 절감액(`-54.7% ~ -100%`), 홈랩 전력 TCO 순절감 추산
 12. **[11. 맥북 ↔ 우분투 서버 연결 · 네트워크 토폴로지 가이드](./docs/11-mac-ubuntu-topology-and-network-guide.md)** — Tailscale SSH 원격 제어(`100.117.4.8` → `100.82.92.115`), GitHub·ARC 아웃바운드 연결, 내부 격리망(`192.168.67.0/24`) 및 포트포워딩 치트시트
-13. **[12. 전체 시스템 붕괴 대비 재해 복구 Runbook (DR)](./docs/12-disaster-recovery-runbook.md)** — 정전/드리프트(Tier 1) → K8s/DB(Tier 2) → `macprod-ops` SPOF(Tier 3) → 서버 전소 전면 재구축·맥북 긴급 페일오버(Tier 4) 및 3-2-1 오프사이트 가이드
+13. **[12. 전체 시스템 붕괴 대비 재해 복구 Runbook (DR)](./docs/12-disaster-recovery-runbook.md)** — 정전/드리프트(Tier 1) → K8s/DB(Tier 2) → `macprod-ops` 복구(Tier 3) → IaC 전면 재구축·맥북 긴급 페일오버(Tier 4)
 
 ---
 

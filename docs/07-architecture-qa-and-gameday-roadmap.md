@@ -4,15 +4,17 @@
 
 ---
 
-## 1. 세션 작업 타임라인 요약 (`2026-11-27 ~ 2026-11-28`)
+## 1. 세션 작업 타임라인 요약 (`Phase 1: 11-27~28` · `Phase 2: 11-30`)
 
 | 순서 | 작업 단계 | 핵심 산출물 · 실측 결과 | 관련 문서 |
 | :--- | :--- | :--- | :--- |
-| **1** | **논문 스타일 흑백 모노크롬 아키텍처 슬라이드 정립** | `L0→L6` Bottom-Up 16:9 슬라이드 6장(`Fig. 1`~`Fig. 6`, `3200×1800` PNG + SVG) · 27종 오픈소스 아이콘 순수 `#000000`/`#FFFFFF` 모노크롬 변환 (`colored_icons=0`, `colored_slides=0`) | [build-handover-diagrams.py](../scripts/build-handover-diagrams.py) · [README.md](../README.md) |
-| **2** | **비공개 GitHub 원격 저장소 푸시 & 16종 실물 캡처 검증** | `https://github.com/iamywl/vol1_Infra.git` 생성·푸시(`bd8ff19`, `1ca5d00`) · `make reconcile` → `Demo 1~6` → `k6` (`3,796 req`, `83.77 req/s`, `0.00%` 실패, `avg=196.35ms`, `p(95)=297.35ms`) · 웹 UI 8종 + CLI 8종 총 16종 캡처 | [04. 실측 검증 & 캡처 증빙](./04-verification-evidence.md) |
-| **3** | **라이브 헬스체크 & `Bug #26` (`chrony` 시계 드리프트) 해결** | Mac 절전 복귀 후 7대 VM `87,957.59s`(~24h 26m) 시계 지연 및 컨트롤러 리더 리스 재시작(`cnpg` 25 / `argo-rollouts` 24 / `cert-manager-cainjector` 21) 발견 → `makestep 1.0 -1` 영구 적용 → `make stop && make reconcile` 후 NTP 오차 `< 0.6ms`, `85/85` 파드 `Ready`, `14/14` ArgoCD `Synced/Healthy`, `make demo-ssh` 통과 | [03. 트러블슈팅 & 버그 로그](./03-troubleshooting-buglog.md) · [common/tasks/main.yml](../infra/ansible/roles/common/tasks/main.yml) · [04-reconcile-ip-drift.yml](../infra/ansible/playbooks/04-reconcile-ip-drift.yml) |
-| **4** | **문서 전수 감사 · 기술스택 총람 · 스트림 해부서 작성** | `00`~`04` 링크·버그 건수(`26건`) 정합성 확보(`errors=0`, `file_uri_count=0`) + 기술스택 도입 의도·역할·장애 영향 총람(`05`) + 외부 요청 4대 스트림·`P0~P2` 시스템 검토(`06`) 신설 | [05. 기술스택 총람](./05-tech-stack-adoption-and-roles.md) · [06. 요청 스트림 & 시스템 검토](./06-request-stream-and-system-review.md) |
-| **5** | **아키텍처 관점 Q&A & SRE GameDay 5대 가설 수립** | 개발자(소비자) vs 시스템 엔지니어/옵스(공급자) 2관점·3도메인 구조 정립 및 단일 컴포넌트 데모를 넘어선 연쇄 장애·회색 장애·재해 실복원·침투 실험 5선 설계 | 본 문서 (`07`) |
+| **1** | **[Phase 1] 논문 스타일 흑백 모노크롬 아키텍처 슬라이드** | `L0→L6` Bottom-Up 16:9 슬라이드 초기 `6장`(`Fig. 1`~`Fig. 6`, `3200×1800` PNG + SVG) · 27종 오픈소스 아이콘 모노크롬 변환 (`colored_icons=0`) | [build-handover-diagrams.py](../scripts/build-handover-diagrams.py) · [README.md](../README.md) |
+| **2** | **[Phase 1] GitHub 원격 푸시 & 16종 실물 캡처 검증** | `make reconcile` → `Demo 1~6` → `k6` (`3,796 req`, `83.77 req/s`, `0.00%` 실패, `avg=196.35ms`, `p(95)=297.35ms`) · 웹 UI 8종 + CLI 8종(총 16종) 캡처 | [04. 실측 검증 & 캡처 증빙](./04-verification-evidence.md) |
+| **3** | **[Phase 1] 라이브 헬스체크 & `Bug #26` (`chrony`) 해결** | 7대 VM `87,957.59s` 시계 지연 해결(`makestep 1.0 -1`), NTP 오차 `< 0.6ms`, `85/85` 파드 `Ready`, `14/14` ArgoCD `Synced/Healthy` | [03. 트러블슈팅 & 버그 로그](./03-troubleshooting-buglog.md) · [04-reconcile-ip-drift.yml](../infra/ansible/playbooks/04-reconcile-ip-drift.yml) |
+| **4** | **[Phase 1] 문서 감사 · 기술스택 총람 · 스트림 해부서** | Phase 1 시점 버그(`26건`) 정합성 검증 + 기술스택 총람(`05`) + 외부 요청 4대 스트림·`P0~P2` 시스템 검토(`06`) 신설 | [05. 기술스택 총람](./05-tech-stack-adoption-and-roles.md) · [06. 요청 스트림 & 시스템 검토](./06-request-stream-and-system-review.md) |
+| **5** | **[Phase 1] 아키텍처 Q&A & SRE GameDay 5대 가설** | 개발자 vs 시스템·옵스 2관점·3도메인 구조 정립 및 복합 장애 5대 실험 설계 | 본 문서 (`07`) |
+| **6** | **[Phase 2, 11-30] Apple Silicon → Ubuntu x86_64 KVM 이식** | `libvirt`/KVM 7-VM 백엔드 · KSM(`7.60 GiB` 절감) · `qcow2`(`-83.3%`) · `k6`(`28.29 req/s`) · 이식 버그 9건(`Bug #27~#35`, 누적 `35건`) · `x86-01~04` | [08. ARM64 vs x86_64 이식 가이드](./08-arm64-vs-x86-migration-guide.md) |
+| **7** | **[Phase 2, 11-30] GitHub ARC (`v0.15.1`) + S3 & 비용 분석** | `ubuntu` K8s 3개 저장소 Scale Set(`min=0`, DinD, Run `46334107538` `12s` 실증) · `assets-storage` 5번째 버킷 · `Fig. 7` + 캡처 22종 · 비용·절감 추산서(`10`) · 품질 게이트(`check-docs.py`) | [09. GitHub ARC & S3 가이드](./09-github-arc-and-s3-assets-guide.md) · [10. 비용 분석 & 절감 추산서](./10-github-cost-and-savings-analysis.md) |
 
 ---
 

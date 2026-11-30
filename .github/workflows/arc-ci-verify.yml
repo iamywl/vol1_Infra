@@ -22,34 +22,5 @@ jobs:
           docker version --format 'Client={{.Client.Version}} Server={{.Server.Version}}'
           docker info --format 'Architecture={{.Architecture}} OSType={{.OSType}}'
 
-      - name: Verify Markdown Links and Path Hygiene
-        run: |
-          python3 - <<'PY'
-          import pathlib, re, sys
-
-          root = pathlib.Path(".")
-          md_files = [root / "README.md", *sorted((root / "docs").glob("*.md"))]
-          link_re = re.compile(r'\[[^\]]+\]\(([^)#\s]+)')
-          file_uri_re = re.compile(r'file://')
-
-          errors = 0
-          file_uris = 0
-          checked_links = 0
-
-          for md in md_files:
-              text = md.read_text(encoding="utf-8")
-              file_uris += len(file_uri_re.findall(text))
-              for m in link_re.finditer(text):
-                  target = m.group(1)
-                  if target.startswith(("http://", "https://", "mailto:")):
-                      continue
-                  checked_links += 1
-                  resolved = (md.parent / target).resolve()
-                  if not resolved.exists():
-                      print(f"BROKEN: {md} -> {target}", file=sys.stderr)
-                      errors += 1
-
-          print(f"checked_files={len(md_files)} checked_links={checked_links} file_uri_count={file_uris} errors={errors}")
-          if errors or file_uris:
-              sys.exit(1)
-          PY
+      - name: Verify Docs Links, Readability, and Consistency Guardrail
+        run: python3 scripts/check-docs.py

@@ -18,7 +18,7 @@
 | **L3** | **Docker Compose** + `macprod-ops-bootstrap` | `macprod-ops` | 클러스터 외부 5개 영속 컨테이너 기동·재기동 `.sdx` 자가치유 | AWS Managed Services |
 | **L3** | **`containerd 2.2.1`** | `cp-1..3`, `wk-1..3` | Kubernetes CRI 런타임 및 Zot `:5000` TLS/mirror(`certs.d`) 처리 | `containerd` on EKS |
 | **L3 (`ops`)** | **HAProxy `3.0-alpine`** | `macprod-ops` | L4 API HA(`:6443 → cp-1..3`) · HTTP Ingress(`:80 → wk:30080`) · `:8404` Stats | AWS NLB + ALB |
-| **L3 (`ops`)** | **SeaweedFS `4.55`** (`S3` + `Filer`) | `macprod-ops` | `:8333` S3 버킷 4종 + `:8888` Filer 바이너리 캐시 (외부 영속 스토리지) | Amazon S3 |
+| **L3 (`ops`)** | **SeaweedFS `4.55`** (`S3` + `Filer`) | `macprod-ops` | `:8333` S3 버킷 5종 + `:8888` Filer 바이너리 캐시 (외부 영속 스토리지) | Amazon S3 |
 | **L3 (`ops`)** | **CNCF Zot `v2.1.2`** + **Trivy CLI** | `macprod-ops` | `:5000` ARM64 사설 OCI 레지스트리 & 푸시 전 CVE 보안 게이트 | Amazon ECR + Inspector |
 | **L3 (`ops`)** | **Gitea `1.22`** | `macprod-ops` | `:3000` HTTP / `:2222` SSH GitOps · 앱 소스 저장소 (Git 원본) | GitHub / CodeCommit |
 | **L3 (`ops`)** | **HashiCorp Vault `1.18.3`** | `macprod-ops` | `:8200` KV v2 시크릿, K8s Auth, `ssh-client-signer` SSH CA (1~8h) | AWS Secrets Manager |
@@ -38,6 +38,7 @@
 | **L5** | **Loki `7.7.0`** + **Promtail `6.17.1`** | `wk-1..3` + 전 K8s | 전 노드 컨테이너 JSON 로그 수집 및 영속 인덱싱 (`5Gi` + S3 버킷) | CloudWatch Logs / Loki |
 | **L5** | **Tempo `1.24.4`** + **OTel `0.182.0`** | `wk-1..3` | OTLP gRPC(`:4317`) 수신 분산 트레이싱 저장(`5Gi`, `1536Mi` 상한) | AWS X-Ray / Tempo |
 | **L6** | **FastAPI (`order-service v1.0.0`)** + **Kustomize** | `wk-1..3` | ARM64 3-레플리카 실증 MSA, CNPG 연동, `/metrics`·OTel·카나리 데모 앱 | ECS / EKS 마이크로서비스 |
+| **L5~L6** | **GitHub ARC `v0.15.1`** (`Scale-to-Zero`, `DinD`) | `ubuntu` K8s (`arc-*`) | GitHub Actions 자체 호스팅 에페메럴 CI 러너 (상세: [09문서](./09-github-arc-and-s3-assets-guide.md)) | AWS CodeBuild / Self-Hosted ARC |
 
 ---
 
@@ -66,7 +67,11 @@
 
 ### Ansible `2.18.14` (Playbook `01~05`)
 * **도입 의도**: VM이 부팅된 이후 OS 수준 설정, 컨테이너 구성, `kubeadm` HA 클러스터링, 그리고 DHCP IP가 바뀌었을 때의 멱등 복구는 선언적 구성 관리 도구로 분리해야 반복 실행(`reconcile`)이 안전하다.
-* **핵심 역할**: [01-prepare-all.yml](../infra/ansible/playbooks/01-prepare-all.yml)(공통 OS·시계 튜닝), [02-ops-node.yml](../infra/ansible/playbooks/02-ops-node.yml)(`ops` 5종 컨테이너 + `k6` 배포), [03-k8s-cluster.yml](../infra/ansible/playbooks/03-k8s-cluster.yml)(3-Master `kubeadm` HA + 워커 조인 + `etcd` S3 백업 cron), [04-reconcile-ip-drift.yml](../infra/ansible/playbooks/04-reconcile-ip-drift.yml)(재부팅 후 IP·SAN·Vault·CoreDNS·Cilium·`chrony` 일괄 동기화), [05-configure-ssh-ca.yml](../infra/ansible/playbooks/05-configure-ssh-ca.yml)(Vault SSH CA 신뢰 및 패스워드 인증 차단)를 수행한다.
+* **핵심 역할**:
+  * [01-prepare-all.yml](../infra/ansible/playbooks/01-prepare-all.yml)(공통 OS·시계 튜닝), [02-ops-node.yml](../infra/ansible/playbooks/02-ops-node.yml)(`ops` 스택 + `k6` 배포)
+  * [03-k8s-cluster.yml](../infra/ansible/playbooks/03-k8s-cluster.yml)(3-Master `kubeadm` HA + 워커 조인 + `etcd` S3 백업 cron)
+  * [04-reconcile-ip-drift.yml](../infra/ansible/playbooks/04-reconcile-ip-drift.yml)(재부팅 IP·SAN·Vault·CoreDNS·Cilium·`chrony` 복구)
+  * [05-configure-ssh-ca.yml](../infra/ansible/playbooks/05-configure-ssh-ca.yml)(Vault SSH CA 신뢰 및 패스워드 인증 차단)
 
 ---
 
@@ -75,7 +80,7 @@
 `macprod-ops`는 Kubernetes에 가입하지 않는 **외부 관리 평면(Out-of-Cluster Management Plane)** 이다. 클러스터가 전소하거나 API 서버가 중단돼도 Git 저장소, OCI 이미지, Vault 시크릿, Terraform 상태, `etcd`·PG·Velero 백업을 보전하기 위해 분리했다.
 
 ### Docker Compose + `macprod-ops-bootstrap.service` & `containerd 2.2.1`
-* **Docker Compose & systemd (`macprod-ops`)**: `HAProxy`, `SeaweedFS`, `Zot`, `Gitea`, `Vault` 5개 컨테이너를 단일 호스트 스택으로 구동하고, 재부팅 시 `macprod-ops-bootstrap.service`가 0바이트 `.sdx` 정리 → `docker compose up -d` → Vault Auto-Unseal → S3 버킷/플러그인 캐시 확인을 자동 수행한다([docker-compose.yml.j2](../infra/ansible/roles/ops-stack/templates/docker-compose.yml.j2)).
+* **Docker Compose & systemd (`macprod-ops`)**: `HAProxy`, `SeaweedFS`, `Zot`, `Gitea`, `Vault` 5개 컨테이너를 단일 호스트 스택으로 구동한다([docker-compose.yml.j2](../infra/ansible/roles/ops-stack/templates/docker-compose.yml.j2)). 재부팅 시 `macprod-ops-bootstrap.service`가 0바이트 `.sdx` 정리 → `docker compose up -d` → Vault Auto-Unseal → S3 버킷 확인을 수행한다.
 * **`containerd 2.2.1` (`cp-1..3`, `wk-1..3`)**: Kubernetes v1.32 CRI 런타임(`SystemdCgroup = true`)이며, `/etc/containerd/certs.d/<OPS_IP>:5000/hosts.toml`을 통해 Zot 사설 레지스트리를 신뢰·조회한다([k8s-node](../infra/ansible/roles/k8s-node/tasks/main.yml)).
 
 ### HAProxy `3.0-alpine` (외부 L4/L7 로드밸런서)
@@ -89,7 +94,7 @@
 ### SeaweedFS `4.55` (`S3 :8333` + `Filer :8888`)
 * **도입 의도**: `MinIO` 커뮤니티 이미지·바이너리 배포 중단(`Bug #01`)에 따라 공식 `linux/arm64` 멀티아키텍처 Apache 2.0 S3 호환 스토리지를 채택했다.
 * **핵심 역할 및 포트**:
-  * `:8333` S3 API: `terraform-state`(Terraform S3 State + `etcd` 스냅샷), `cnpg-backups`(CNPG Basebackup/WAL), `velero-backups`(Velero Kopia 백업), `loki-chunks`(Loki 청크 확장) 4개 버킷 호스팅.
+  * `:8333` S3 API: `terraform-state`(State + `etcd` 스냅샷), `cnpg-backups`(CNPG Basebackup/WAL), `velero-backups`(Velero Kopia), `loki-chunks`(Loki 청크), `assets-storage`(Git LFS 대체 에셋) 5개 버킷 호스팅.
   * `:8888` Filer: `/assets/gatewayapi-plugin-linux-arm64` 캐싱을 제공해 오프라인/재부팅 시 Argo Rollouts 플러그인 51회 재시도 장애(`Bug #17`)를 제거했다.
 * **장애 시 영향**: 중단 시 신규 Terraform Apply, `etcd`/CNPG/Velero 백업·복구 및 Rollouts 재기동 시 플러그인 다운로드가 실패한다(`bootstrap-ops.sh`가 0바이트 `.sdx` 자동 복구).
 
@@ -141,7 +146,7 @@
 
 ### External Secrets Operator `2.15.0` & Kyverno `3.10.0` (`v1.20` CEL)
 * **External Secrets (`external-secrets`)**: `ClusterSecretStore(vault-backend)`를 통해 `order-service-env`(30s 주기) 및 `order-db-app-creds`(1m 주기)를 Vault KV v2로부터 가져와 K8s `Secret`으로 무중단 동기화한다([vault-cluster-secret-store.yaml](../platform/gitops/components/platform-configs/vault-cluster-secret-store.yaml)).
-* **Kyverno (`kyverno`)**: Kyverno `v1.20`에서 레거시 `ClusterPolicy`가 제거됨에 따라(`Bug #12`) 네이티브 CEL `ValidatingPolicy` 3종(`disallow-latest-tag`, `require-resource-requests-limits`, `disallow-privilege-escalation`)으로 `apps` 네임스페이스 Admission 보안 게이트를 강제한다([kyverno-policies.yaml](../platform/gitops/components/platform-configs/kyverno-policies.yaml)).
+* **Kyverno (`kyverno`)**: Kyverno `v1.20`에서 레거시 `ClusterPolicy`가 제거됨에 따라(`Bug #12`) 네이티브 CEL `ValidatingPolicy` 3종을 사용한다([kyverno-policies.yaml](../platform/gitops/components/platform-configs/kyverno-policies.yaml)). `disallow-latest-tag`, `require-resource-requests-limits`, `disallow-privilege-escalation` 규칙을 `apps` 네임스페이스에만 적용한다.
 
 ### CloudNativePG `0.29.2` (`PostgreSQL 16.6` × 3) & Velero `12.2.5` (`Kopia`)
 * **CloudNativePG (`cnpg-system` / `apps`)**: `order-db` 3-노드 HA 클러스터(워커 3대 분산, 각 `3Gi local-path`)를 운영하며 `Primary` 장애 시 자동 `Standby` 승격 및 `barmanObjectStore`를 통해 SeaweedFS `cnpg-backups` S3 버킷에 Basebackup/WAL 아카이브를 저장한다([order-db.yaml](../platform/gitops/components/cnpg-cluster/order-db.yaml)).

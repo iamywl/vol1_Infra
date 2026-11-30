@@ -1,6 +1,6 @@
 # 09. GitHub Actions ARC 구축 및 Git LFS → S3 전환 가이드
 
-본 문서는 GitHub 개인 계정의 월간 사용량 상한(`Usage blocked`) 발생 경위를 정량 분석하고, 이를 해결하기 위해 **소스코드는 GitHub에 유지하되 CI 연산은 `ubuntu` (`x86_64` KVM) Kubernetes ARC로 오프로드하고, 대용량 바이너리는 SeaweedFS S3(`assets-storage`)로 분리**한 하이브리드 아키텍처의 설계·구축·실증·운영 기록이다.
+본 문서는 GitHub 개인 계정의 월간 사용량 상한(`Usage blocked`) 발생 경위를 정량 분석하고, 이를 해결하기 위해 **소스코드는 GitHub에 유지하되 CI 연산은 `ubuntu` (`x86_64` KVM) Kubernetes ARC로 오프로드하고, 대용량 바이너리는 SeaweedFS S3(`assets-storage`)로 분리**한 하이브리드 아키텍처의 설계·구축·실증·운영 기록이다. (상세 월간 과금·절감 추산 모델은 [10. GitHub 비용 분석 & 절감 추산서](./10-github-cost-and-savings-analysis.md) 참고)
 
 ---
 

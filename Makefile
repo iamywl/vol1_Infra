@@ -15,7 +15,7 @@ TF_PLATFORM := $(ROOT_DIR)/infra/terraform/platform-state
 ANSIBLE_DIR := $(ROOT_DIR)/infra/ansible
 KUBECONFIG := $(ROOT_DIR)/.kube/config
 
-.PHONY: help doctor up tf-vms ansible-all ops k8s bootstrap platform deploy status stop reconcile destroy ssh-ca ssh-cert ssh demo-ha demo-canary demo-db demo-security demo-velero demo-ssh arc-install arc-status
+.PHONY: help doctor up tf-vms ansible-all ops k8s bootstrap platform deploy status stop reconcile destroy ssh-ca ssh-cert ssh demo-ha demo-canary demo-db demo-security demo-velero demo-ssh arc-install arc-status docs-check
 
 help:
 	@echo "Prod-in-a-Mac / Prod-in-Ubuntu (Single HA Core)"
@@ -40,6 +40,7 @@ help:
 	@echo "  make demo-ssh      - Demo 6: Vault SSH CA 단기 인증서 기반 무키·무패스워드 접속 검증"
 	@echo "  make arc-install   - GitHub Actions Runner Controller(ARC) 및 3개 저장소 Scale Set 설치"
 	@echo "  make arc-status    - ARC 컨트롤러/리스너/에페메럴 러너 상태 확인"
+	@echo "  make docs-check    - 문서 링크·표·슬라이드/캡처 정합성·가독성·시크릿 점검"
 
 doctor:
 	@$(ROOT_DIR)/scripts/ops-vm-ctl.sh doctor
@@ -126,3 +127,6 @@ arc-status:
 	@KUBECONFIG="$(KUBECONFIG)" kubectl -n arc-systems get pods
 	@echo ""
 	@KUBECONFIG="$(KUBECONFIG)" kubectl -n arc-runners get pods,autoscalingrunnersets,ephemeralrunners
+
+docs-check:
+	python3 $(ROOT_DIR)/scripts/check-docs.py

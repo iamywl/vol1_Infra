@@ -39,6 +39,7 @@ Apple Silicon Mac (`Apple M4 Max`, 16코어, `128 GB` RAM) 위에서 **클라우
 8. **[07. 아키텍처 관점 Q&A · 시스템 검토 요약 & SRE GameDay 로드맵](./docs/07-architecture-qa-and-gameday-roadmap.md)** — 세션 작업 타임라인, 개발자 vs 시스템·옵스 2관점·3도메인 구조 Q&A, 외부 요청·시스템 약점 요약, 대규모 복합 장애 5대 GameDay 실험 설계
 9. **[08. ARM64(Apple Silicon) vs x86_64(Ubuntu KVM) 아키텍처 차이 & 이식 가이드](./docs/08-arm64-vs-x86-migration-guide.md)** — `arm64`/`Tart` vs `x86_64`/`libvirt` 차이를 CPU ISA·OS/하이퍼바이저·자원 예산 3축으로 정리하고, 이식 난관 9건(`Bug #27`~`#35`)·KSM/스토리지/`k6` 최적화 정량 메트릭·실물 캡처 4종 수록
 10. **[09. GitHub Actions ARC 구축 및 Git LFS → S3 전환 가이드](./docs/09-github-arc-and-s3-assets-guide.md)** — GitHub `$0.00` Budget 차단 원인 분석, `ubuntu` K8s ARC(`v0.15.1`, Scale-to-Zero + DinD) 구축, SeaweedFS `assets-storage` S3 분리 아키텍처(Fig. 7) 및 E2E 실증 기록
+11. **[10. GitHub 사용량 비용 분석 및 ARC·S3 아키텍처 전환 절감 추산서](./docs/10-github-cost-and-savings-analysis.md)** — `2026-11` 월간 사용량(`$65.02` gross / `$53.02` 초과분) SKU 분해, 전환 시나리오별 절감액(`-54.7% ~ -100%`), 홈랩 전력 TCO 순절감 추산
 
 ---
 
@@ -73,9 +74,10 @@ make stop           # K8s VM 먼저 정지 -> ops Flush -> 안전 종료
 make reconcile      # Mac 재부팅·절전 후 DHCP IP·chrony 시계·Vault Unseal·S3·SSH CA 복구 멱등 치유
 make destroy        # macprod-* VM 및 로컬 런타임 상태 삭제
 
-# 7) GitHub Actions Runner Controller (ARC)
+# 7) GitHub Actions Runner Controller (ARC) & 문서 품질 게이트
 make arc-install    # ARC 컨트롤러 + vol1_Infra / K_startup / NOVELER Scale Set 설치 (minRunners=0)
 make arc-status     # ARC 컨트롤러/리스너/에페메럴 러너 상태 확인
+make docs-check     # 전 문서 링크·표·슬라이드/캡처 정합성·장문 가독성·시크릿 자동 점검
 ```
 
 ---
@@ -96,7 +98,8 @@ make arc-status     # ARC 컨트롤러/리스너/에페메럴 러너 상태 확�
 
 ## 5. GitHub ARC Self-Hosted Runner & S3 Assets (`x86_64` Ubuntu K8s)
 
-GitHub Actions 유료 분(특히 `macos-latest` 10× 배수)과 Git LFS 스토리지 상한을 우회하기 위해 `ubuntu` K8s 클러스터에 ARC(`gha-runner-scale-set-controller` / `gha-runner-scale-set` `v0.15.1`, `dind` 모드)와 SeaweedFS S3 버킷(`assets-storage`)을 함께 운영한다. (상세 설계·아키텍처·실증 기록: [09. GitHub ARC & S3 전환 가이드](./docs/09-github-arc-and-s3-assets-guide.md))
+GitHub Actions 유료 분(`macos-latest` 10× 배수)과 Git LFS 스토리지 상한을 우회하기 위해 `ubuntu` K8s 클러스터에 ARC(`v0.15.1`, `dind` 모드)와 SeaweedFS `assets-storage` 버킷을 함께 운영한다.
+* **상세 문서**: [09. GitHub ARC & S3 전환 가이드](./docs/09-github-arc-and-s3-assets-guide.md) · [10. GitHub 비용 분석 & 절감 추산서](./docs/10-github-cost-and-savings-analysis.md) (`$65.02/월` Gross → **`-54.7% ~ -100%` 절감 추산**)
 
 ![Fig. 7 - GitHub Actions ARC and SeaweedFS S3 Hybrid Architecture](./docs/diagrams/slide-07-github-arc-and-s3-architecture.png)
 

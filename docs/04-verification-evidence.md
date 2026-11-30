@@ -35,7 +35,7 @@
 ![Order Service Swagger Execute 200](./captures/ui-06-order-swagger.png)
 
 ### 1-7. SeaweedFS 4.55 Filer — S3 Buckets (`http://<OPS_IP>:8888/buckets/`)
-* **검증 내용**: 클러스터 외부 영속 백업용 S3 버킷 4종(`cnpg-backups`, `loki-chunks`, `terraform-state`, `velero-backups`)이 정상 마운트·유지되고 있다.
+* **검증 내용**: Apple M4 구축 당시 클러스터 외부 영속 백업용 S3 버킷 4종(`cnpg-backups`, `loki-chunks`, `terraform-state`, `velero-backups`)이 정상 마운트되어 있으며, `x86_64` ARC 전환 후 `assets-storage`를 추가해 총 **5종**으로 확장되었다(`3-5` 참조).
 ![SeaweedFS Filer Buckets](./captures/ui-07-seaweedfs-buckets.png)
 
 ### 1-8. HashiCorp Vault 1.18.3 — Secrets Engines (`http://<OPS_IP>:8200/ui/`)

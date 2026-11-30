@@ -2,7 +2,9 @@
 
 본 문서는 `Apple M4 Max` (`16코어`, `128 GB` 통합 메모리, `macOS 15.7.4`) 환경에 구축한 **안 A: 단일 HA 코어 (`Prod-in-a-Mac`)** 아키텍처를 **최하위 하드웨어(L0)부터 상위 플랫폼 서비스(L6)까지 Bottom-Up 계층 순서**로 정리하고, 각 기술 스택의 선정 이유, 포기한 대안, 그리고 실무 클라우드(AWS EKS)와의 매핑(Cloud Parity)을 기록한다.
 
-> 각 계층을 PPT `16:9` 슬라이드로 분할한 아키텍처 덱은 [00-handover-guide.md](./00-handover-guide.md) 및 [docs/diagrams/](./diagrams/)에서, 개별 스택의 상세 도입 의도·역할·장애 영향은 [05-tech-stack-adoption-and-roles.md](./05-tech-stack-adoption-and-roles.md)에서, 외부 요청 스트림 및 시스템 심층 검토는 [06-request-stream-and-system-review.md](./06-request-stream-and-system-review.md)에서 확인할 수 있다.
+> * 계층 분할 `16:9` 아키텍처 슬라이드: [00-handover-guide.md](./00-handover-guide.md) · [docs/diagrams/](./diagrams/)
+> * 개별 스택 도입 의도·역할·장애 영향: [05-tech-stack-adoption-and-roles.md](./05-tech-stack-adoption-and-roles.md)
+> * 요청 스트림·시스템 검토: [06-request-stream-and-system-review.md](./06-request-stream-and-system-review.md)
 
 ---
 
@@ -87,7 +89,10 @@
 * **SSH 키 관리·배포 방식 고찰 및 Vault SSH CA 최종 결정**:
   1. **초기 정적 키 + `sshpass` 방식의 한계**: 최초 부트스트랩([ops-vm-ctl.sh](../scripts/ops-vm-ctl.sh) `ensure-vm`)에는 `admin/admin`으로 `macprod_ed25519`를 심는 방식이 단순하지만, 팀 인수인계 시 단일 키 공유 위험, 7개 VM의 `authorized_keys` 일괄 회수 난이도, 접속자별 발급 감사 로그 부재 문제가 있다.
   2. **대안 비교 결론**: `Teleport`나 `Smallstep`을 별도로 띄우는 대신 이미 `macprod-ops:8200`에서 가동 중인 `Vault 1.18.3`에 `ssh-client-signer` 마운트만 추가하면 추가 데몬 없이 단기 SSH 인증서 체계를 완성할 수 있다.
-  3. **보안·자동화 공존 설계**: [platform-state/main.tf](../infra/terraform/platform-state/main.tf#L156-L194)가 `ed25519` SSH CA와 `macprod-admin` 역할(`1h`, max `8h`)·최소 권한 정책(`ssh-client-sign`)을 생성하고, [05-configure-ssh-ca.yml](../infra/ansible/playbooks/05-configure-ssh-ca.yml)이 전 7개 VM에 `/etc/ssh/trusted-user-ca-keys.pem`과 `/etc/ssh/sshd_config.d/10-macprod-ssh-ca.conf`(`10-` 선순위로 `50-cloud-init.conf`의 `PasswordAuthentication yes` 덮어쓰기)를 배포한다. 내부 자동화 키(`macprod_ed25519`)와 운영자 단기 인증서 키(`macprod_user_ed25519-cert.pub`)는 분리했다.
+  3. **보안·자동화 공존 설계**:
+     * [platform-state/main.tf](../infra/terraform/platform-state/main.tf#L156-L194)가 `ed25519` SSH CA와 `macprod-admin` 역할(`1h`, max `8h`)·최소 권한 정책(`ssh-client-sign`)을 생성한다.
+     * [05-configure-ssh-ca.yml](../infra/ansible/playbooks/05-configure-ssh-ca.yml)이 전 7개 VM에 `/etc/ssh/trusted-user-ca-keys.pem`과 `/etc/ssh/sshd_config.d/10-macprod-ssh-ca.conf`를 배포한다(`PasswordAuthentication yes` 덮어쓰기).
+     * 내부 자동화 키(`macprod_ed25519`)와 운영자 단기 인증서 키(`macprod_user_ed25519-cert.pub`)는 분리했다.
 * **Kyverno `v1.20` CEL 정책 전환 배경**: Kyverno `v1.20`은 레거시 `kyverno.io/v1 ClusterPolicy` 실행을 중단하고 `policies.kyverno.io/v1 ValidatingPolicy`(CEL)만 허용한다. 이에 `:latest` 차단(`disallow-latest-tag`), 리소스 상·하한 강제(`require-resource-requests-limits`), 권한 상승 차단(`disallow-privilege-escalation`, `cnpg.io/cluster` 예외)을 CEL 정책으로 구현했다.
 * **Loki / Tempo 메모리 최적화 선택**: `loki 7.7.0`은 `deploymentMode: SingleBinary` + 캐시/`test` 비활성화로 경량화(`512Mi`)했고, `tempo 1.24.4`는 Parquet WAL 컴팩션 피크 OOM(`Bug #18`) 해소를 위해 메모리 상한을 `1536Mi`로 조정했다.
 

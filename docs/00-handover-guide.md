@@ -2,7 +2,8 @@
 
 본 문서는 `vol1_Infra` (**안 A: 단일 HA 코어 `Prod-in-a-Mac`**)를 처음 인계받는 엔지니어가 **최하위 물리 하드웨어(L0) → 하이퍼바이저(L1) → 7개 VM 스펙 및 정의 파일 위치(L2) → 호스트 런타임/외부 관리 평면(L3) → 컨트롤 플레인·네트워크(L4) → 플랫폼 4대 스택(L5) → 워크로드·운영(L6)** 순으로 계층을 밟아 올라가며 구조를 완전히 이해하고, 즉시 실행·운영·장애 대응까지 수행할 수 있도록 정리한 마스터 가이드이다.
 
-> 모든 다이어그램은 **논문 스타일(흰 바탕 · 검은 테두리 · 순수 검정 모노크롬 오픈소스 아이콘)의 PPT 16:9 와이드 슬라이드 규격(`1600×900` @ 2x PNG / SVG)** 으로 계층 분할(`6장`: [Fig. 1](./diagrams/slide-01-full-stack-architecture.png) ~ [Fig. 6](./diagrams/slide-06-tech-stack-roles-platform-app.png))되어 [docs/diagrams/](./diagrams/)에 저장되어 있으며, [build-handover-diagrams.py](../scripts/build-handover-diagrams.py)로 언제든 재생성할 수 있다.
+> 모든 다이어그램은 **논문 스타일(흰 바탕 · 검은 테두리 · 순수 검정 모노크롬 오픈소스 아이콘)의 PPT 16:9 와이드 슬라이드 규격(`1600×900` @ 2x PNG / SVG)** 으로 제작되었다.
+> 계층 분할 **7장**([Fig. 1](./diagrams/slide-01-full-stack-architecture.png) ~ [Fig. 7](./diagrams/slide-07-github-arc-and-s3-architecture.png))은 [docs/diagrams/](./diagrams/)에 저장되어 있으며, [build-handover-diagrams.py](../scripts/build-handover-diagrams.py)로 언제든 재생성할 수 있다.
 
 ---
 
@@ -32,7 +33,11 @@
 * **호스트 제어 CLI**: 호스트(`L0`) 위에서 `Makefile`, `Terraform v1.5.7`, `Ansible 2.18.14`, `kubectl`, `helm`, `jq`, `trivy`가 `Tart` 하이퍼바이저에 명령을 내려 VM을 생성·구성한다 ([ops-vm-ctl.sh](../scripts/ops-vm-ctl.sh) `doctor`로 점검).
 * **타 프로젝트 VM 격리**: Terraform과 `ops-vm-ctl.sh`는 `cluster.yaml`에 정의된 `macprod-*` 7대만 제어하며 동일 Mac의 다른 Tart VM을 건드리지 않는다.
 * **단일 진실 원천 (SSOT)**: 모든 VM 목록, vCPU, RAM, 디스크 크기, 부트스트랩 리더 여부는 [infra/config/cluster.yaml](../infra/config/cluster.yaml#L40-L78)에 정의되어 있다.
-* **프로비저닝 흐름**: [cluster.yaml](../infra/config/cluster.yaml) → [infra/terraform/local-m4/main.tf](../infra/terraform/local-m4/main.tf#L60-L163) (`tart clone` / `tart set --cpu --memory --disk-size` / `~/.ssh/macprod_ed25519` 키 생성) → [scripts/ops-vm-ctl.sh](../scripts/ops-vm-ctl.sh) (`tart run` 및 `hosts.ini` / `generated.yml` 생성) → [common 역할](../infra/ansible/roles/common/tasks/main.yml) (`/etc/hosts`, `swapoff -a`, `chrony`, `unattended-upgrades` 비활성화) → [05-configure-ssh-ca.yml](../infra/ansible/playbooks/05-configure-ssh-ca.yml) (`TrustedUserCAKeys` + `10-macprod-ssh-ca.conf`로 패스워드 로그인 차단).
+* **프로비저닝 흐름**:
+  * [cluster.yaml](../infra/config/cluster.yaml) → [local-m4/main.tf](../infra/terraform/local-m4/main.tf#L60-L163): `tart clone` / `tart set --cpu --memory --disk-size` / `~/.ssh/macprod_ed25519` 키 생성
+  * [scripts/ops-vm-ctl.sh](../scripts/ops-vm-ctl.sh): `tart run` 및 `hosts.ini` / `generated.yml` 렌더링
+  * [common 역할](../infra/ansible/roles/common/tasks/main.yml): `/etc/hosts`, `swapoff -a`, `chrony`, `unattended-upgrades` 비활성화
+  * [05-configure-ssh-ca.yml](../infra/ansible/playbooks/05-configure-ssh-ca.yml): `TrustedUserCAKeys` + `10-macprod-ssh-ca.conf`로 패스워드 로그인 차단
 
 | VM 이름 | vCPU | RAM | Disk | 역할 & 개별 차이점 | 상주 핵심 기술스택 | 스펙/역할 정의 파일 위치 |
 |---|---:|---:|---:|---|---|---|
@@ -51,9 +56,13 @@
 ![Fig. 2 - Lower & Control Stack Layer Split (L0 to L4)](./diagrams/slide-02-l0-l4-ops-cp-iac-stack.png)
 
 * **외부 관리 평면 배치 이유 (`macprod-ops`, `2C / 6 GB / 35 GB`)**: Terraform State, `etcd` 스냅샷, PG WAL 백업, Git 저장소, OCI 레지스트리, 시크릿 Vault를 Kubernetes **바깥(`macprod-ops`)** 에 두어 부트스트랩 순환 의존성과 클러스터 장애 시 백업 동반 유실 문제를 제거한다.
-* **정의 파일**: [infra/ansible/roles/ops-stack/tasks/main.yml](../infra/ansible/roles/ops-stack/tasks/main.yml), [docker-compose.yml.j2](../infra/ansible/roles/ops-stack/templates/docker-compose.yml.j2), [haproxy.cfg.j2](../infra/ansible/roles/ops-stack/templates/haproxy.cfg.j2), [bootstrap-ops.sh.j2](../infra/ansible/roles/ops-stack/templates/bootstrap-ops.sh.j2), [platform-state/main.tf](../infra/terraform/platform-state/main.tf).
-* **기동 보장 (`macprod-ops-bootstrap.service`)**: VM 부팅 시 `docker.service` 이후 자동 실행되어 `0바이트 .sdx` 정리 → `docker compose up -d` → Vault JSON 헬스 대기 및 Auto-Unseal → S3 버킷 4종(`terraform-state`, `cnpg-backups`, `velero-backups`, `loki-chunks`)·Gitea 저장소·Rollouts 플러그인(`:8888/assets/gatewayapi-plugin-linux-arm64`) 캐싱을 보장한다.
-* **3-Master HA 컨트롤 플레인 (`cp-1..3`, 각 `2C / 4 GB / 30 GB`)**: [kubeadm-config.yaml.j2](../infra/ansible/roles/k8s-ha-cluster/templates/kubeadm-config.yaml.j2)로 `addon/kube-proxy`를 건너뛰고(`skipPhases`), `controlPlaneEndpoint: api.macprod.internal:6443`와 전 CP SAN을 발급해 3-노드 Stacked `etcd` 클러스터를 구성한다([03-k8s-cluster.yml](../infra/ansible/playbooks/03-k8s-cluster.yml)).
+* **정의 파일**:
+  * Ansible/Ops: [ops-stack/tasks/main.yml](../infra/ansible/roles/ops-stack/tasks/main.yml) · [docker-compose.yml.j2](../infra/ansible/roles/ops-stack/templates/docker-compose.yml.j2)
+  * 설정/부트스트랩: [haproxy.cfg.j2](../infra/ansible/roles/ops-stack/templates/haproxy.cfg.j2) · [bootstrap-ops.sh.j2](../infra/ansible/roles/ops-stack/templates/bootstrap-ops.sh.j2)
+  * Terraform: [platform-state/main.tf](../infra/terraform/platform-state/main.tf)
+* **기동 보장 (`macprod-ops-bootstrap.service`)**: VM 부팅 시 `docker.service` 이후 `0바이트 .sdx` 정리 → `docker compose up -d` → Vault Auto-Unseal → S3 버킷 5종(`terraform-state`, `cnpg-backups`, `velero-backups`, `loki-chunks`, `assets-storage`)·Gitea·Rollouts 플러그인 캐싱을 자동 보장한다.
+* **3-Master HA 컨트롤 플레인 (`cp-1..3`, 각 `2C / 4 GB / 30 GB`)**:
+  * [kubeadm-config.yaml.j2](../infra/ansible/roles/k8s-ha-cluster/templates/kubeadm-config.yaml.j2)로 `addon/kube-proxy`를 건너뛰고(`skipPhases`), `api.macprod.internal:6443`과 전 CP SAN을 발급해 Stacked `etcd` HA를 구성한다([03-k8s-cluster.yml](../infra/ansible/playbooks/03-k8s-cluster.yml)).
 
 ---
 
@@ -61,11 +70,14 @@
 
 ![Fig. 3 - Upper Cluster Layer Split (L4 to L6)](./diagrams/slide-03-l5-l6-network-workers.png)
 
-* **Layer 4 (CNI · DNS · Ingress 경계)**: [install-core.sh](../platform/bootstrap/install-core.sh)가 `Gateway API v1.6.3` CRD → `Cilium 1.20.5`(`kubeProxyReplacement: true`, Pod CIDR `10.244.0.0/16`, `worker=true` 전용 `hostNetwork :30080` Envoy) → `CoreDNS` `*.macprod.internal` hosts 패치 → `local-path-provisioner v0.0.31` → `macprod-gateway`([cilium-gateway.yaml](../platform/bootstrap/cilium-gateway.yaml)) → `ArgoCD`/`Argo Rollouts`를 설치한다.
+* **Layer 4 (CNI · DNS · Ingress 경계)** ([install-core.sh](../platform/bootstrap/install-core.sh)):
+  * `Gateway API v1.6.3` CRD → `Cilium 1.20.5`(`kubeProxyReplacement: true`, `10.244.0.0/16`, `worker=true` 전용 `hostNetwork :30080` Envoy)
+  * `CoreDNS` `*.macprod.internal` hosts 패치 → `local-path-provisioner v0.0.31` → [cilium-gateway.yaml](../platform/bootstrap/cilium-gateway.yaml) → `ArgoCD`/`Argo Rollouts` 설치
 * **Layer 5~6 배치 원칙 (`wk-1..3`, 각 `3C / 10 GB / 45 GB`)**:
   * **3대 워커 균등 분산**: `Cilium Envoy :30080`, `order-service` × `3` (`topologySpreadConstraints: maxSkew: 1` in [rollout.yaml](../apps/order-service/k8s/base/rollout.yaml#L41-L47)), `order-db` PostgreSQL `16.6` × `3` (CNPG 기본 anti-affinity + 각 `3Gi local-path` PVC), `Velero node-agent` DaemonSet.
   * **StatefulSet PVC 고정**: `Prometheus` (`1536Mi`), `Loki` (`SingleBinary`, `512Mi` + `5Gi` PVC), `Tempo` (`1536Mi` + `5Gi` PVC)는 `local-path` `ReadWriteOnce` 특성상 최초 스케줄링된 워커 노드의 `/opt/local-path-provisioner` 디스크에 영속 바인딩된다. (`kubectl get pods -A -o wide`로 실시간 위치 확인)
-* **GitOps 의존성 순서 ([root-app.yaml](../platform/gitops/root-app.yaml) & [apps/](../platform/gitops/apps/))**: `Wave 0~4`를 통해 `cert-manager` → `external-secrets` / `kyverno` / `cloudnative-pg` → `platform-configs` / `cnpg-cluster` → `velero` / `kube-prometheus-stack` / `loki` / `promtail` / `tempo` / `otel-collector` → `order-service` 순서로 자동 배포된다.
+* **GitOps 의존성 순서** ([root-app.yaml](../platform/gitops/root-app.yaml)):
+  * `Wave 0~4`를 통해 `cert-manager` → `external-secrets`/`kyverno`/`cnpg` → `platform-configs`/`order-db` → `velero`/`kps`/`loki`/`promtail`/`tempo`/`otel` → `order-service` 순으로 자동 배포된다.
 
 ---
 
@@ -133,7 +145,7 @@ KUBECONFIG=.kube/config kubectl -n argocd get applications
 | **플랫폼 컴포넌트** | [platform/gitops/components/](../platform/gitops/components/) | `cert-manager` Issuer, `Gateway HTTPRoute`, `Kyverno` CEL, `Vault ClusterSecretStore`, `order-db` (`PG 16 x 3`) |
 | **데모 앱 (FastAPI)** | [apps/order-service/](../apps/order-service/) | `app/main.py`, `Dockerfile`(ARM64), Kustomize `base/` · `overlays/local-m4` · `overlays/cloud-eks` |
 | **데모 & 부하 스크립트** | [scripts/demos/](../scripts/demos/) & [tests/k6/canary-load.js](../tests/k6/canary-load.js) | `demo-01..06` 자동 데모 및 `k6` 부하 스크립트 |
-| **PPT 16:9 슬라이드 생성기** | [scripts/build-handover-diagrams.py](../scripts/build-handover-diagrams.py) | FigCraft MCP로 논문 스타일(순수 흑백 모노크롬) 6장 PNG/SVG 슬라이드 재생성 (`docs/diagrams/`) |
+| **PPT 16:9 슬라이드 생성기** | [scripts/build-handover-diagrams.py](../scripts/build-handover-diagrams.py) | FigCraft MCP로 논문 스타일(순수 흑백 모노크롬) 7장 PNG/SVG 슬라이드 재생성 (`docs/diagrams/`) |
 
 ---
 
@@ -152,7 +164,7 @@ KUBECONFIG=.kube/config kubectl -n argocd get applications
 | **L2~L3** | **Ansible 2.18.14** | OS 튜닝(Swap 0), `macprod-ops` 구축, `kubeadm` HA 클러스터링, 재부팅 IP 복구(`04`), SSH CA 강제(`05`) 멱등 자동화 | [playbooks/01~05](../infra/ansible/playbooks/04-reconcile-ip-drift.yml) |
 | **L3** | **Docker Compose & containerd** | `ops` VM은 Compose + `systemd` 자가치유로 6종 관리 서비스 구동; K8s 6노드는 `containerd 2.2.1` + `Zot :5000 certs.d` 미러 사용 | [docker-compose.yml.j2](../infra/ansible/roles/ops-stack/templates/docker-compose.yml.j2), [k8s-node](../infra/ansible/roles/k8s-node/tasks/main.yml) |
 | **L3 (`ops`)** | **HAProxy 3.0-alpine** | Tart `vmnet`의 비DHCP VIP 차단 제약을 대체하는 외부 L4 로드밸런서 (`:6443` K8s API HA, `:80` Envoy Ingress, `:8404` Stats) | `macprod-ops` / [haproxy.cfg.j2](../infra/ansible/roles/ops-stack/templates/haproxy.cfg.j2) |
-| **L3 (`ops`)** | **SeaweedFS 4.55 (S3 + Filer)** | `:8333` S3(`terraform-state`, `cnpg-backups`, `velero-backups`, `loki-chunks`) 및 `:8888` Filer 바이너리 캐시. 부팅 시 0바이트 `.sdx` 자가치유 | `macprod-ops` / [bootstrap-ops.sh.j2](../infra/ansible/roles/ops-stack/templates/bootstrap-ops.sh.j2) |
+| **L3 (`ops`)** | **SeaweedFS 4.55 (S3 + Filer)** | `:8333` S3 버킷 5종(`terraform-state`, `cnpg-backups`, `velero-backups`, `loki-chunks`, `assets-storage`) 및 `:8888` Filer 캐시. 부팅 시 `.sdx` 자가치유 | `macprod-ops` / [bootstrap-ops.sh.j2](../infra/ansible/roles/ops-stack/templates/bootstrap-ops.sh.j2) |
 | **L3 (`ops`)** | **CNCF Zot v2.1.2 + Trivy** | `:5000` ARM64 사설 OCI 이미지 레지스트리 및 푸시 전 `HIGH/CRITICAL` CVE 스캔 게이트 | `macprod-ops` / [bootstrap-all.sh](../scripts/bootstrap-all.sh) |
 | **L3 (`ops`)** | **Gitea 1.22** | `:3000` HTTP / `:2222` SSH 사설 Git 저장소(`macprod/gitops`, `order-service`). ArgoCD 선언과 앱 소스를 클러스터 외부 보존 | `macprod-ops` / [bootstrap-ops.sh.j2](../infra/ansible/roles/ops-stack/templates/bootstrap-ops.sh.j2) |
 | **L3 (`ops`)** | **HashiCorp Vault 1.18.3** | `:8200` 중앙 KMS (KV v2 시크릿, K8s Auth) 및 **SSH CA (`ssh-client-signer`)** 1~8시간 단기 인증서 서명, 부팅 Auto-Unseal | `macprod-ops` / [05-configure-ssh-ca.yml](../infra/ansible/playbooks/05-configure-ssh-ca.yml) |
@@ -230,7 +242,8 @@ make demo-ssh       # Demo 6: Vault SSH CA 5분 단기 인증서 발급 & 비등
 ### 관련 문서 빠른 안내
 * **구축 · 데모 · 증빙**: [02. Demo 실행 가이드 (Runbook)](./02-demo-runbook.md) · [04. 실측 검증 & 캡처 증빙 22종(웹 UI 8 + ARM64 CLI 8 + x86_64 6)](./04-verification-evidence.md)
 * **아키텍처 · 스택**: [01. 아키텍처 및 기술 스택 선정 근거 (ADR)](./01-architecture-and-stack-adr.md) · [05. 기술스택별 사용 의도·역할 총람](./05-tech-stack-adoption-and-roles.md) · [06. 외부 요청 스트림 & 현재 시스템 검토](./06-request-stream-and-system-review.md)
-* **Q&A · GameDay · x86_64 이식 · ARC**: [07. 아키텍처 관점 Q&A & SRE GameDay 로드맵](./07-architecture-qa-and-gameday-roadmap.md) · [08. ARM64 vs x86_64 아키텍처 차이 & 이식 가이드](./08-arm64-vs-x86-migration-guide.md) · [09. GitHub Actions ARC 구축 및 Git LFS → S3 전환 가이드](./09-github-arc-and-s3-assets-guide.md)
+* **Q&A · GameDay**: [07. 아키텍처 관점 Q&A & SRE GameDay 로드맵](./07-architecture-qa-and-gameday-roadmap.md)
+* **x86_64 이식 · ARC · 비용**: [08. ARM64 vs x86_64 이식 가이드](./08-arm64-vs-x86-migration-guide.md) · [09. GitHub ARC & S3 가이드](./09-github-arc-and-s3-assets-guide.md) · [10. GitHub 비용 분석 & 절감 추산서](./10-github-cost-and-savings-analysis.md)
 * **트러블슈팅**: [03. 트러블슈팅 & 버그 로그 35건(Mac 26건 + x86_64 이식 9건)](./03-troubleshooting-buglog.md)
 
 1. **재부팅 직후 `kubectl` 연결 실패 / VM 접속 불가** → `make reconcile` 실행.

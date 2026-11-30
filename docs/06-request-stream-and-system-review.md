@@ -41,9 +41,14 @@ sequenceDiagram
 
 #### 단계별 실제 동작 및 정의 위치
 1. **클라이언트 → Tart `vmnet Softnet`**: 클라이언트는 `http://<OPS_IP>`에 `Host: order.macprod.internal` 헤더(또는 `/etc/hosts`·CoreDNS 매핑)를 실어 보낸다. Softnet 가상 스위치는 VM 자신의 DHCP MAC/IP만 허용하므로(`Bug #03`), 모든 외부 트래픽은 단일 진입점인 `macprod-ops`(`192.168.67.25`)로 수렴한다.
-2. **`macprod-ops` `HAProxy 3.0` (`frontend http_ingress` → `backend k8s_gateway_workers`)**: [haproxy.cfg.j2](../infra/ansible/roles/ops-stack/templates/haproxy.cfg.j2#L35-L50) 설정에 따라 2초 간격으로 `wk-1..3:30080`의 `/healthz`(`Host: healthz.macprod.internal`, `200`/`404` 허용)를 감시하고 살아 있는 워커에 라운드로빈 분산한다. (`k6` 부하 시 HAProxy Stats 기준 `wk-1..3` 세션 수가 `1,319 / 1,318 / 1,318`로 균등 분산됨을 실측 확인했다.)
-3. **워커 `hostNetwork :30080` `Cilium Envoy` (`macprod-gateway`)**: [install-core.sh](../platform/bootstrap/install-core.sh#L53-L59)와 [cilium-gateway.yaml](../platform/bootstrap/cilium-gateway.yaml)에 의해 `worker=true` 노드 3대에만 `hostNetwork :30080` 리스너가 열린다. `Host` 헤더를 읽어 `order` / `argocd` / `grafana` / `hubble` `HTTPRoute`를 분기한다([gateway-routes.yaml](../platform/gitops/components/platform-configs/gateway-routes.yaml), [httproute.yaml](../apps/order-service/k8s/base/httproute.yaml)).
-4. **트래픽 분할 (`HTTPRoute order-service-route`) & Cilium eBPF 포워딩**: 평시에는 `order-service-stable:100` / `order-service-canary:0`이며, `Demo 2` 카나리 배포 중에는 Argo Rollouts가 Gateway API 플러그인(`v0.18.0`)을 통해 `weight`를 동적 조정(`25%` 등)한다. Cilium `kubeProxyReplacement: true`가 `iptables` 체인 없이 eBPF 맵으로 3개 워커에 분산된 `order-service` 파드(`10.244.x.y:8000`)로 직접 라우팅한다.
+2. **`macprod-ops` `HAProxy 3.0` (`frontend http_ingress` → `backend k8s_gateway_workers`)**:
+   * [haproxy.cfg.j2](../infra/ansible/roles/ops-stack/templates/haproxy.cfg.j2#L35-L50) 설정에 따라 2초 간격으로 `wk-1..3:30080`의 `/healthz`(`200`/`404`)를 감시하고 라운드로빈 분산한다. (`k6` 부하 시 HAProxy Stats 기준 `wk-1..3` 세션 수가 `1,319 / 1,318 / 1,318`로 균등 분산됨을 확인했다.)
+3. **워커 `hostNetwork :30080` `Cilium Envoy` (`macprod-gateway`)**:
+   * [install-core.sh](../platform/bootstrap/install-core.sh#L53-L59)와 [cilium-gateway.yaml](../platform/bootstrap/cilium-gateway.yaml)에 의해 `worker=true` 노드 3대에만 `hostNetwork :30080` 리스너가 열린다.
+   * `Host` 헤더를 읽어 `order` / `argocd` / `grafana` / `hubble` `HTTPRoute`를 분기한다([gateway-routes.yaml](../platform/gitops/components/platform-configs/gateway-routes.yaml), [httproute.yaml](../apps/order-service/k8s/base/httproute.yaml)).
+4. **트래픽 분할 (`HTTPRoute`) & Cilium eBPF 포워딩**:
+   * 평시에는 `stable:100 / canary:0`이며, `Demo 2` 중에는 Argo Rollouts가 Gateway API 플러그인으로 가중치를 동적 조정(`25%`)한다.
+   * Cilium `kubeProxyReplacement: true`가 eBPF 맵으로 3개 워커의 `order-service` 파드(`:8000`)로 직접 라우팅한다.
 5. **FastAPI `order-service` (`apps/order-service/app/main.py`) 엔드포인트별 분기**:
    * `GET /livez`: 프로세스 생존만 확인(DB 미접속).
    * `GET /healthz`: `get_conn()` → `SELECT 1;` 실행 후 성공 시 `200`, DB 장애 시 `503` 반환(Readiness Probe).
@@ -74,9 +79,13 @@ flowchart LR
     Tempo --> Grafana
 ```
 
-* **메트릭 스트림 (`Prometheus`)**: `metrics_and_chaos_middleware`([main.py#L107-L133](../apps/order-service/app/main.py#L107-L133))가 `http_requests_total` 카운터와 `http_request_duration_seconds` 히스토그램을 갱신한다(`/metrics` 자체 호출은 집계 제외). [servicemonitor.yaml](../apps/order-service/k8s/base/servicemonitor.yaml)이 10초마다 파드 `/metrics`를 스크랩해 Prometheus에 저장하고, Argo Rollouts [analysis-template.yaml](../apps/order-service/k8s/base/analysis-template.yaml)이 이 지표를 읽어 카나리 중단 여부를 결정한다.
+* **메트릭 스트림 (`Prometheus`)**:
+  * `metrics_and_chaos_middleware`([main.py#L107-L133](../apps/order-service/app/main.py#L107-L133))가 `http_requests_total`과 `http_request_duration_seconds`를 갱신한다.
+  * [servicemonitor.yaml](../apps/order-service/k8s/base/servicemonitor.yaml)이 10초마다 스크랩해 Prometheus에 저장하고, [analysis-template.yaml](../apps/order-service/k8s/base/analysis-template.yaml)이 카나리 중단 여부를 판정한다.
 * **로그 스트림 (`Promtail → Loki`)**: 동일 미들웨어가 `{"service":"order-service","version":...,"method":...,"path":...,"status":...,"duration_ms":...,"pod":...}` JSON 한 줄을 표준출력에 남긴다. 각 노드의 `Promtail` DaemonSet이 컨테이너 로그 파일을 tail해 `loki.observability.svc.cluster.local:3100`으로 전송한다([10-promtail.yaml](../platform/gitops/apps/10-promtail.yaml)).
-* **분산 트레이싱 스트림 (`OTel → Tempo`)**: `FastAPIInstrumentor`가 요청 진입 시 Span을 생성하고 `BatchSpanProcessor`가 `OTLPSpanExporter(..., insecure=true)`로 `otel-collector` `:4317`에 비동기 전달한다. Collector의 `memory_limiter`·`batch` 파이프라인이 `tempo.observability.svc.cluster.local:4317`로 적재한다([12-otel-collector.yaml](../platform/gitops/apps/12-otel-collector.yaml)).
+* **분산 트레이싱 스트림 (`OTel → Tempo`)**:
+  * `FastAPIInstrumentor`가 Span을 생성하고 `BatchSpanProcessor`가 `otel-collector:4317`로 비동기 전송한다.
+  * `memory_limiter`·`batch` 파이프라인이 `tempo.observability.svc.cluster.local:4317`에 적재한다([12-otel-collector.yaml](../platform/gitops/apps/12-otel-collector.yaml)).
 * **eBPF 네트워크 플로우 스트림 (`Cilium → Hubble`)**: 커널 eBPF 훅이 `Ingress → order-service(:8000) → postgresql(:5432)` 및 `otel-collector(:4317)` 흐름의 Verdict(`forwarded`/`dropped`)를 Hubble Relay로 전송해 `hubble.macprod.internal`에서 실시간 토폴로지로 확인한다.
 
 ---
@@ -85,7 +94,9 @@ flowchart LR
 
 * **Stream 3A (Kubernetes API 스트림)**: `kubectl` / 운영 CLI → `macprod-ops` `HAProxy :6443` (TCP, `1s` 체크/`2 fall`) → `cp-1..3:6443` `kube-apiserver` → **Kyverno CEL Admission Webhook**(`disallow-latest-tag`, `require-resource-requests-limits`, `disallow-privilege-escalation`) 검증 → Stacked `etcd 3.5.24` Raft 합의 저장.
 * **Stream 3B (GitOps 수렴 & 시크릿 스트림)**: 개발자/데모 `git push` → `Gitea :3000 (macprod/gitops)` → `ArgoCD repo-server` 30초 폴링 / refresh → Wave별 리소스 적용 (`Argo Rollouts` · `CNPG` · `Velero`); 병행해 `ESO`는 `Vault :8200` KV v2를 `30s/1m`마다 읽어 K8s `Secret`을 갱신한다.
-* **Stream 4 (Zero-Trust SSH 스트림)**: 운영자 `make ssh VM=<대상>` → [ops-vm-ctl.sh](../scripts/ops-vm-ctl.sh)가 인증서 만료 확인 후 필요 시 `Vault :8200 /v1/ssh-client-signer/sign/macprod-admin`으로 `1~8h` 단기 OpenSSH 인증서 발급 → 대상 VM `:22` `sshd`가 `/etc/ssh/sshd_config.d/10-macprod-ssh-ca.conf`(`PasswordAuthentication no`, `TrustedUserCAKeys /etc/ssh/trusted-user-ca-keys.pem`)로 서명·Principal(`admin`)·유효시간 검증 후 로그인 허용.
+* **Stream 4 (Zero-Trust SSH 스트림)**:
+  * 운영자 `make ssh VM=<대상>` → [ops-vm-ctl.sh](../scripts/ops-vm-ctl.sh)가 인증서 만료 시 `Vault :8200 /v1/ssh-client-signer/sign/macprod-admin`으로 `1~8h` 단기 OpenSSH 인증서를 발급한다.
+  * 대상 VM `:22` `sshd`는 `/etc/ssh/sshd_config.d/10-macprod-ssh-ca.conf`(`PasswordAuthentication no`, `TrustedUserCAKeys`)로 서명·Principal(`admin`)·유효시간 검증 후 로그인을 허용한다.
 
 ---
 
@@ -93,7 +104,9 @@ flowchart LR
 
 ### 2.1 금일 헬스체크 발견 이슈 (`Bug #26`) 및 수정 후 실측 상태
 
-`2026-11-28 09:57 KST` 최초 점검 시 Mac 절전 복귀 직후 **7대 VM 전체 시계가 호스트 UTC 대비 약 24시간 26분(`87,957.59초`) 지연**되어 있었으며, 이로 인해 컨트롤러 리더 리스 만료·재시작(`cnpg-cloudnative-pg` 25회 등) 및 `order-db` 일시 Failover가 관찰되었다. [roles/common/tasks/main.yml](../infra/ansible/roles/common/tasks/main.yml)과 [04-reconcile-ip-drift.yml](../infra/ansible/playbooks/04-reconcile-ip-drift.yml)에 **`makestep 1.0 -1`** 영구 설정과 즉시 동기화를 반영한 뒤 `make stop && make reconcile`을 수행해 아래 정상 상태를 검증했다 (`2026-11-28 10:06 KST`).
+`2026-11-28 09:57 KST` 최초 점검 시 Mac 절전 복귀 직후 **7대 VM 전체 시계가 호스트 UTC 대비 약 24시간 26분(`87,957.59초`) 지연**되어 있었으며, 컨트롤러 리더 리스 만료·재시작(`cnpg-cloudnative-pg` 25회 등)과 `order-db` 일시 Failover가 관찰되었다.
+
+[roles/common/tasks/main.yml](../infra/ansible/roles/common/tasks/main.yml)과 [04-reconcile-ip-drift.yml](../infra/ansible/playbooks/04-reconcile-ip-drift.yml)에 **`makestep 1.0 -1`** 영구 설정과 즉시 동기화를 반영한 뒤 `make stop && make reconcile`을 수행해 아래 정상 상태를 검증했다 (`2026-11-28 10:06 KST`).
 
 | 점검 영역 | 실측 결과 (`2026-11-28` 수정 후 최종) | 상태 |
 |---|---|---|

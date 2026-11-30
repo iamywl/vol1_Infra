@@ -1,8 +1,8 @@
 # 04. 실측 검증 & 실시간 웹 UI · CLI 캡처 증빙 (Verification Evidence)
 
-본 문서는 두 환경에 대한 실물 검증 캡처 **총 20종**을 수록한 증빙 아카이브이다.
+본 문서는 두 환경에 대한 실물 검증 캡처 **총 22종**을 수록한 증빙 아카이브이다.
 * **Apple M4 Max (`ARM64` · `2026-11-27`)**: `make stop` → `make reconcile` 콜드 재기동 → `Demo 1`~`Demo 6` → `k6` 30 VU 부하 테스트 → 전체 웹 대시보드 UI 브라우저 실물 접속으로 확보한 **실시간 웹 UI 브라우저 캡처 8종 + CLI 캡처 8종(총 16종)**
-* **Ubuntu 24.04 KVM (`x86_64` · `2026-11-30`)**: `libvirt` 이식 후 재현한 클러스터 수렴, Linux KSM/`qcow2` 정량 메트릭, 동일 `k6` 30 VU 부하, `Demo 6`/`Demo 1` **실물 CLI 캡처 4종** (Section 3)
+* **Ubuntu 24.04 KVM (`x86_64` · `2026-11-30`)**: `libvirt` 이식 후 재현한 클러스터 수렴, Linux KSM/`qcow2` 정량 메트릭, 동일 `k6` 30 VU 부하, `Demo 6`/`Demo 1`, **GitHub ARC (`v0.15.1`) + SeaweedFS `assets-storage` 실증 CLI 캡처 6종** (Section 3)
 
 ---
 
@@ -92,3 +92,7 @@
   ![x86 k6 Load Benchmark and HAProxy Session Delta](./captures/x86-03-k6-load-benchmark.png)
 * **3-4. `make demo-ssh` (Vault SSH CA) & `make demo-ha` (`cp-2` 강제 정지 `38/40 OK`, `etcd` `77 MB` S3 업로드)**
   ![x86 Demo 6 Vault SSH CA and Demo 1 3-Master HA](./captures/x86-04-demos-ha-and-ssh-ca.png)
+* **3-5. GitHub ARC (`v0.15.1`) 3개 저장소 Scale Set 리스너 가동 & SeaweedFS 5버킷 (`assets-storage` 포함) 확인** ([09. GitHub ARC & S3 전환 가이드](./09-github-arc-and-s3-assets-guide.md))
+  ![x86 GitHub ARC Listeners and SeaweedFS Buckets](./captures/x86-05-github-arc-status-and-listeners.png)
+* **3-6. GitHub Actions `Run 46334107538` (`12s success`) `macprod-wk-3` DinD 실증 & 종료 후 Scale-to-Zero 회수**
+  ![x86 GitHub Actions Live Run 46334107538 and Cleanup](./captures/x86-06-github-arc-live-run-and-cleanup.png)

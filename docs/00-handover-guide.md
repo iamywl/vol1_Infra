@@ -128,6 +128,7 @@ KUBECONFIG=.kube/config kubectl -n argocd get applications
 | **K8s 노드 & HA 클러스터** | [roles/k8s-node](../infra/ansible/roles/k8s-node/tasks/main.yml) · [roles/k8s-ha-cluster](../infra/ansible/roles/k8s-ha-cluster/tasks/main.yml) | 커널/sysctl/`containerd`/`kubelet` 설정, 3-Master `kubeadm` HA, `etcd-s3-backup` |
 | **재부팅 / SSH CA 플레이북** | [04-reconcile-ip-drift.yml](../infra/ansible/playbooks/04-reconcile-ip-drift.yml) · [05-configure-ssh-ca.yml](../infra/ansible/playbooks/05-configure-ssh-ca.yml) | DHCP IP 드리프트 멱등 복구 및 전 VM `TrustedUserCAKeys`/`PasswordAuthentication no` 강제 |
 | **Day-1 CNI/GitOps** | [platform/bootstrap/install-core.sh](../platform/bootstrap/install-core.sh) | Gateway API, Cilium, Envoy, `local-path`, ArgoCD, Argo Rollouts |
+| **GitHub ARC (CI 러너)** | [platform/arc/](../platform/arc/install-arc.sh) & [.github/workflows/](../.github/workflows/arc-ci-verify.yml) | ARC Controller(`v0.15.1`), 3개 저장소 Scale Set(`min=0`, DinD), E2E 스모크 워크플로 |
 | **GitOps App-of-Apps** | [platform/gitops/root-app.yaml](../platform/gitops/root-app.yaml) & [apps/](../platform/gitops/apps/) | ArgoCD `Wave 0~4` 12개 플랫폼·관측성·DB·앱 Release 정의 (`01~13`) |
 | **플랫폼 컴포넌트** | [platform/gitops/components/](../platform/gitops/components/) | `cert-manager` Issuer, `Gateway HTTPRoute`, `Kyverno` CEL, `Vault ClusterSecretStore`, `order-db` (`PG 16 x 3`) |
 | **데모 앱 (FastAPI)** | [apps/order-service/](../apps/order-service/) | `app/main.py`, `Dockerfile`(ARM64), Kustomize `base/` · `overlays/local-m4` · `overlays/cloud-eks` |
@@ -227,9 +228,9 @@ make demo-ssh       # Demo 6: Vault SSH CA 5분 단기 인증서 발급 & 비등
 ```
 
 ### 관련 문서 빠른 안내
-* **구축 · 데모 · 증빙**: [02. Demo 실행 가이드 (Runbook)](./02-demo-runbook.md) · [04. 실측 검증 & 캡처 증빙 20종(웹 UI 8 + ARM64 CLI 8 + x86_64 4)](./04-verification-evidence.md)
+* **구축 · 데모 · 증빙**: [02. Demo 실행 가이드 (Runbook)](./02-demo-runbook.md) · [04. 실측 검증 & 캡처 증빙 22종(웹 UI 8 + ARM64 CLI 8 + x86_64 6)](./04-verification-evidence.md)
 * **아키텍처 · 스택**: [01. 아키텍처 및 기술 스택 선정 근거 (ADR)](./01-architecture-and-stack-adr.md) · [05. 기술스택별 사용 의도·역할 총람](./05-tech-stack-adoption-and-roles.md) · [06. 외부 요청 스트림 & 현재 시스템 검토](./06-request-stream-and-system-review.md)
-* **Q&A · GameDay · x86_64 이식**: [07. 아키텍처 관점 Q&A & SRE GameDay 로드맵](./07-architecture-qa-and-gameday-roadmap.md) · [08. ARM64 vs x86_64 아키텍처 차이 & 이식 가이드](./08-arm64-vs-x86-migration-guide.md)
+* **Q&A · GameDay · x86_64 이식 · ARC**: [07. 아키텍처 관점 Q&A & SRE GameDay 로드맵](./07-architecture-qa-and-gameday-roadmap.md) · [08. ARM64 vs x86_64 아키텍처 차이 & 이식 가이드](./08-arm64-vs-x86-migration-guide.md) · [09. GitHub Actions ARC 구축 및 Git LFS → S3 전환 가이드](./09-github-arc-and-s3-assets-guide.md)
 * **트러블슈팅**: [03. 트러블슈팅 & 버그 로그 35건(Mac 26건 + x86_64 이식 9건)](./03-troubleshooting-buglog.md)
 
 1. **재부팅 직후 `kubectl` 연결 실패 / VM 접속 불가** → `make reconcile` 실행.

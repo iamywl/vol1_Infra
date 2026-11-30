@@ -6,7 +6,7 @@ Apple Silicon Mac (`Apple M4 Max`, 16코어, `128 GB` RAM) 위에서 **클라우
 
 ---
 
-## 1. Bottom-Up 계층 아키텍처 (논문 스타일 흑백 모노크롬 PPT 16:9 슬라이드 6종)
+## 1. Bottom-Up 계층 아키텍처 (논문 스타일 흑백 모노크롬 PPT 16:9 슬라이드 7종)
 
 ![Fig. 1 - Full Bottom-Up Stack Overview (L0 to L6)](./docs/diagrams/slide-01-full-stack-architecture.png)
 
@@ -23,6 +23,7 @@ Apple Silicon Mac (`Apple M4 Max`, 16코어, `128 GB` RAM) 위에서 **클라우
 4. [Fig. 4 — 일상 운영 라이프사이클 & 6대 자동 검증 데모](./docs/diagrams/slide-04-ops-lifecycle-and-demos.png)
 5. [Fig. 5 — 기술 스택별 역할 총람 [1/2]: L0~L4 하드웨어 · 하이퍼바이저 · 외부 평면 · K8s 코어](./docs/diagrams/slide-05-tech-stack-roles-infra-core.png)
 6. [Fig. 6 — 기술 스택별 역할 총람 [2/2]: L5~L6 GitOps · 보안 · DB/DR · 관측성 · 워크로드](./docs/diagrams/slide-06-tech-stack-roles-platform-app.png)
+7. [Fig. 7 — GitHub Actions ARC (`v0.15.1`) & SeaweedFS S3 하이브리드 CI/CD 아키텍처](./docs/diagrams/slide-07-github-arc-and-s3-architecture.png)
 
 ---
 
@@ -32,11 +33,12 @@ Apple Silicon Mac (`Apple M4 Max`, 16코어, `128 GB` RAM) 위에서 **클라우
 2. **[01. 아키텍처 및 기술 스택 선정 근거 (ADR)](./docs/01-architecture-and-stack-adr.md)** — 계층별 기술 스택 선택 이유, 대안 비교(Tart, SeaweedFS, Zot, `k6`, Vault SSH CA, Kyverno CEL), AWS EKS Cloud Parity 매핑
 3. **[02. Demo 실행 가이드 (Runbook)](./docs/02-demo-runbook.md)** — `make up` 구축, **6대 실전 장애·배포·보안·복구·SSH CA 데모**, `k6` 부하, 관측성 API 조회 절차
 4. **[03. 트러블슈팅 & 버그 로그](./docs/03-troubleshooting-buglog.md)** — Mac 구축·복구·SSH CA·시계 동기화(26건) 및 Ubuntu x86_64 `libvirt` 이식(9건)까지 실제로 만나 해결한 **35건**의 버그·환경 제약 전수 기록
-5. **[04. 실측 검증 & 실시간 웹 UI·CLI 캡처 증빙](./docs/04-verification-evidence.md)** — `make reconcile` → `Demo 1`~`Demo 6` → `k6` 부하 → **8개 웹 UI 브라우저 캡처 + 8개 CLI 캡처(`ARM64`) + 4개 `x86_64` 이식 캡처** 전수 모음 ([docs/captures/](./docs/captures/))
+5. **[04. 실측 검증 & 실시간 웹 UI·CLI 캡처 증빙](./docs/04-verification-evidence.md)** — `make reconcile` → `Demo 1`~`Demo 6` → `k6` 부하 → **8개 웹 UI 브라우저 캡처 + 8개 CLI 캡처(`ARM64`) + 6개 `x86_64` 이식·ARC 캡처** 전수 모음 ([docs/captures/](./docs/captures/))
 6. **[05. 기술스택별 사용 의도 · 역할 · 운영 영향 총람](./docs/05-tech-stack-adoption-and-roles.md)** — L0~L6 전 기술스택 각각의 도입 의도, 핵심 역할, 대안 비교, 포트·정의 위치, 장애 시 영향
 7. **[06. 외부 요청 스트림 & 현재 시스템 심층 검토](./docs/06-request-stream-and-system-review.md)** — 외부 HTTP 요청 데이터·4갈래 관측성·제어평면·SSH 스트림 추적 + `2026-11-28` 실측 헬스체크 및 구조적 개선 백로그(`P0~P2`)
 8. **[07. 아키텍처 관점 Q&A · 시스템 검토 요약 & SRE GameDay 로드맵](./docs/07-architecture-qa-and-gameday-roadmap.md)** — 세션 작업 타임라인, 개발자 vs 시스템·옵스 2관점·3도메인 구조 Q&A, 외부 요청·시스템 약점 요약, 대규모 복합 장애 5대 GameDay 실험 설계
 9. **[08. ARM64(Apple Silicon) vs x86_64(Ubuntu KVM) 아키텍처 차이 & 이식 가이드](./docs/08-arm64-vs-x86-migration-guide.md)** — `arm64`/`Tart` vs `x86_64`/`libvirt` 차이를 CPU ISA·OS/하이퍼바이저·자원 예산 3축으로 정리하고, 이식 난관 9건(`Bug #27`~`#35`)·KSM/스토리지/`k6` 최적화 정량 메트릭·실물 캡처 4종 수록
+10. **[09. GitHub Actions ARC 구축 및 Git LFS → S3 전환 가이드](./docs/09-github-arc-and-s3-assets-guide.md)** — GitHub `$0.00` Budget 차단 원인 분석, `ubuntu` K8s ARC(`v0.15.1`, Scale-to-Zero + DinD) 구축, SeaweedFS `assets-storage` S3 분리 아키텍처(Fig. 7) 및 E2E 실증 기록
 
 ---
 
@@ -94,7 +96,9 @@ make arc-status     # ARC 컨트롤러/리스너/에페메럴 러너 상태 확�
 
 ## 5. GitHub ARC Self-Hosted Runner & S3 Assets (`x86_64` Ubuntu K8s)
 
-GitHub Actions 유료 분(특히 `macos-latest` 10× 배수)과 Git LFS 스토리지 상한을 우회하기 위해 `ubuntu` K8s 클러스터에 ARC(`gha-runner-scale-set-controller` / `gha-runner-scale-set` `v0.15.1`, `dind` 모드)와 SeaweedFS S3 버킷(`assets-storage`)을 함께 운영한다.
+GitHub Actions 유료 분(특히 `macos-latest` 10× 배수)과 Git LFS 스토리지 상한을 우회하기 위해 `ubuntu` K8s 클러스터에 ARC(`gha-runner-scale-set-controller` / `gha-runner-scale-set` `v0.15.1`, `dind` 모드)와 SeaweedFS S3 버킷(`assets-storage`)을 함께 운영한다. (상세 설계·아키텍처·실증 기록: [09. GitHub ARC & S3 전환 가이드](./docs/09-github-arc-and-s3-assets-guide.md))
+
+![Fig. 7 - GitHub Actions ARC and SeaweedFS S3 Hybrid Architecture](./docs/diagrams/slide-07-github-arc-and-s3-architecture.png)
 
 * **등록된 Scale Set (`minRunners: 0`, `maxRunners: 2`)**:
   * `arc-vol1-infra` → `iamywl/vol1_Infra` ([.github/workflows/arc-ci-verify.yml](./.github/workflows/arc-ci-verify.yml) 실증 완료: `arc-vol1-infra-runner-bgptz`, `macprod-wk-3`, `Docker 29.10.1 DinD`)

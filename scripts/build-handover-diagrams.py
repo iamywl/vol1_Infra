@@ -15,6 +15,7 @@ Visual design grammar (Pure Black-on-White Research Paper Monochrome Style):
       slide-04-ops-lifecycle-and-demos        : Fig. 4 Daily Makefile Loop & 6 Verified Scenarios
       slide-05-tech-stack-roles-infra-core    : Fig. 5 Tech Stack Role Catalog 1/2 (L0~L4 Infra, Ops & K8s Core)
       slide-06-tech-stack-roles-platform-app  : Fig. 6 Tech Stack Role Catalog 2/2 (L5~L6 GitOps, SecOps, DR, Obs & App)
+      slide-07-github-arc-and-s3-architecture : Fig. 7 GitHub Actions ARC (v0.15.1) & SeaweedFS S3 Hybrid Architecture
 """
 from __future__ import annotations
 
@@ -150,6 +151,7 @@ def prepare_icon_cache() -> dict[str, str]:
         "loki",
         "opentelemetry",
         "grafana",
+        "github",
     ]
     prefer_png = {"cilium"}
     resolved: dict[str, str] = {}
@@ -1267,6 +1269,214 @@ def build_slide_06(mcp: FigCraftMCP, icons: dict[str, str]) -> int:
     return fid
 
 
+# ===========================================================================
+# SLIDE 7: GitHub Actions ARC (v0.15.1) & SeaweedFS S3 Hybrid Architecture
+# ===========================================================================
+def build_slide_07(mcp: FigCraftMCP, icons: dict[str, str]) -> int:
+    mcp.run_cmd("page.add", {"name": "07-GitHub-ARC-S3"})
+    fid = mcp.create_frame("slide-07-github-arc-and-s3-architecture")
+    d = StackCanvas(mcp, fid, icons)
+
+    d.slide_title(
+        "Fig. 7",
+        "Fig. 7 — GitHub Actions ARC (v0.15.1) & SeaweedFS S3 하이브리드 CI/CD 아키텍처",
+        "GitHub 소스 호스팅 + Ubuntu 24.04 KVM(x86_64) K8s 에페메럴 러너(Scale-to-Zero, DinD) + SeaweedFS S3 대용량 에셋 분리",
+    )
+
+    # 3-column geometry (total x=48..1552):
+    # Col 1 (GitHub Cloud): x=48..416 (w=368)
+    # Gap 1: x=416..510 (94px)
+    # Col 2 (Ubuntu KVM K8s): x=510..1092 (w=582)
+    # Gap 2: x=1092..1184 (92px)
+    # Col 3 (macprod-ops & CLI): x=1184..1552 (w=368)
+
+    # ---------------- Column 1: GitHub Cloud ----------------
+    d.box(48, 102, 368, 732, fill=BG_WHITE, stroke=STROKE_DARK, stroke_weight=1.4, radius=0, dashes=[5, 3])
+    d.text(56, 113, "① GitHub Cloud (Control Plane · Source Only)", size=12.6, weight=700, color=TEXT_MAIN, width=352, center=True)
+
+    d.block_card(
+        64, 146, 336, 198,
+        "GitHub Repositories (Source Only)",
+        "• iamywl/vol1_Infra (Public) -> arc-vol1-infra\n"
+        "• iamywl/K_startup (Private) -> arc-k-startup\n"
+        "• iamywl/NOVELER (Private) -> arc-noveler\n"
+        "• 소스 코드만 Git 추적 (대용량 바이너리 분리)",
+        "github", icon_size=26, title_size=12.6, sub_size=11.0,
+    )
+
+    d.block_card(
+        64, 366, 336, 224,
+        "GitHub Actions & Scale Set API",
+        "• workflow_dispatch / push 이벤트 디스패치\n"
+        "• /actions/runners/registration-token 발급\n"
+        "• Outbound HTTPS :443 Long-Poll 세션 유지\n"
+        "  (인바운드 포트 오픈·공인 IP 불필요)\n"
+        "• 자체 호스팅 러너 분당 과금: $0 / min",
+        "github", icon_size=26, title_size=12.6, sub_size=11.0,
+    )
+
+    d.block_card(
+        64, 612, 336, 206,
+        "비용 · 쿼터 상한 분리 효과",
+        "• [Before] 2026-11 Metered Usage: $65.02 gross\n"
+        "  macOS 10x($12.90) + LFS 55.27 GB-hr 초과\n"
+        "  -> $0.00 Budget Cap 'Usage blocked' 차단\n"
+        "• [After] Git(GitHub) + CI(Ubuntu) + Asset(S3)\n"
+        "  역할 분리로 과금·저장소 팽창 원천 차단",
+        "vault", icon_size=26, title_size=12.6, sub_size=11.0,
+    )
+
+    # ---------------- Column 2: Ubuntu KVM K8s Cluster ----------------
+    d.box(510, 102, 582, 732, fill=BG_WHITE, stroke=STROKE_DARK, stroke_weight=1.6, radius=0, dashes=[5, 3])
+    d.text(518, 113, "② ssh ubuntu — Ubuntu 24.04 x86_64 KVM (i5-8500 6C / 31 GiB) · K8s v1.32.13", size=12.4, weight=700, color=TEXT_MAIN, width=566, center=True)
+
+    # Sub-box C1: arc-systems
+    d.box(526, 146, 550, 178, fill=BG_WHITE, stroke=STROKE_DARK, stroke_weight=1.4, radius=0)
+    d.icon(536, 155, 24, "helm")
+    d.text(568, 158, "namespace: arc-systems (Controller + 3 Listeners)", size=12.6, weight=700, color=TEXT_MAIN, width=494)
+
+    d.box(538, 196, 256, 114, fill=BG_WHITE, stroke=STROKE_DARK, stroke_weight=1.2, radius=0)
+    d.text(548, 204, "arc-gha-rs-controller (v0.15.1)", size=11.6, weight=700, color=TEXT_MAIN, width=236)
+    d.text(
+        548, 226,
+        "• Deployment replicaCount: 1\n"
+        "• req 50m/64Mi · lim 300m/256Mi\n"
+        "• SA: arc-gha-rs-controller",
+        size=10.6, weight=400, color=TEXT_MAIN, width=236,
+    )
+
+    d.box(806, 196, 258, 114, fill=BG_WHITE, stroke=STROKE_DARK, stroke_weight=1.2, radius=0)
+    d.text(816, 204, "3x Lightweight Listener Pods", size=11.6, weight=700, color=TEXT_MAIN, width=238)
+    d.text(
+        816, 226,
+        "• arc-vol1-infra-5777ff64-listener\n"
+        "• arc-k-startup-5c5f75d6-listener\n"
+        "• arc-noveler-78dbd555-listener",
+        size=10.6, weight=400, color=TEXT_MAIN, width=238,
+    )
+
+    # Sub-box C2: arc-runners
+    d.box(526, 362, 550, 304, fill=BG_WHITE, stroke=STROKE_DARK, stroke_weight=1.4, radius=0)
+    d.icon(536, 371, 24, "kubernetes")
+    d.text(568, 374, "namespace: arc-runners (Scale-to-Zero & DinD Runner)", size=12.6, weight=700, color=TEXT_MAIN, width=494)
+
+    d.box(538, 408, 526, 52, fill=BG_WHITE, stroke=STROKE_DARK, stroke_weight=1.1, radius=0)
+    d.text(
+        548, 417,
+        "Secret/github-arc-pat (런타임 gh auth token 주입 · Git 미커밋)\n"
+        "3x AutoscalingRunnerSet (minRunners: 0, maxRunners: 2, containerMode: dind)",
+        size=10.8, weight=500, color=TEXT_MAIN, width=506,
+    )
+
+    # Ephemeral Runner Pod inside C2
+    d.box(538, 474, 526, 178, fill=BG_WHITE, stroke=STROKE_DARK, stroke_weight=1.3, radius=0, dashes=[4, 3])
+    d.icon(548, 483, 22, "docker")
+    d.text(578, 485, "Ephemeral Runner Pod (macprod-wk-1..3 스케줄링 · 완료 후 자동 삭제)", size=11.8, weight=700, color=TEXT_MAIN, width=474)
+
+    pod_stages = [
+        ("1) init-dind-externals", "actions-runner 이미지\nexternals/ -> tmpDir 복사\n소켓 공유 볼륨 초기화"),
+        ("2) dind (Native Sidecar)", "docker:dind (Server 29.10.1)\nprivileged · restart Always\nunix:///var/run/docker.sock"),
+        ("3) runner (Job Executor)", "Client 29.9.2 · checkout\nbuild / test / lint 실행\n종료 15s 내 0개 회수"),
+    ]
+    for idx, (st_title, st_body) in enumerate(pod_stages):
+        sx = 548 + idx * 172
+        d.box(sx, 520, 162, 118, fill=BG_WHITE, stroke=STROKE_DARK, stroke_weight=1.1, radius=0)
+        d.text(sx + 8, 528, st_title, size=10.8, weight=700, color=TEXT_MAIN, width=146)
+        d.box(sx + 8, 549, 146, 1.0, fill=STROKE_DARK, stroke=STROKE_DARK, stroke_weight=0, radius=0)
+        d.text(sx + 8, 557, st_body, size=10.2, weight=400, color=TEXT_MAIN, width=146)
+
+    # Sub-box C3: Cluster & Policy Boundary
+    d.block_card(
+        526, 682, 550, 136,
+        "KVM 노드 토폴로지 · Kyverno 정책 경계 · 메모리 여유",
+        "• CP: macprod-cp-1..3 (3-Master HA) | Worker: macprod-wk-1..3 (실증: macprod-wk-3)\n"
+        "• Kyverno ValidatingPolicy: namespaceSelector=apps 한정 -> arc-runners DinD 비간섭\n"
+        "• Linux KSM 상시 중복제거(7.60 GiB 절감) -> 호스트 여유 RAM 10,679 MiB (Swap 21 MiB)",
+        "kyverno", icon_size=26, title_size=12.4, sub_size=10.7,
+    )
+
+    # ---------------- Column 3: macprod-ops & Operator CLI ----------------
+    d.box(1184, 102, 368, 732, fill=BG_WHITE, stroke=STROKE_DARK, stroke_weight=1.4, radius=0, dashes=[5, 3])
+    d.text(1192, 113, "③ macprod-ops (192.168.67.10) & Operator", size=12.6, weight=700, color=TEXT_MAIN, width=352, center=True)
+
+    d.block_card(
+        1200, 146, 336, 278,
+        "SeaweedFS 4.55 S3 (:8333) / Filer (:8888)",
+        "• [NEW] assets-storage (Git LFS 대체 버킷)\n"
+        "  PDF, 3D .glb, 대용량 빌드 에셋 분리 저장\n"
+        "  S3v4 API (awscli / boto3 연동)\n"
+        "• [기존 플랫폼 영속 버킷 4종]\n"
+        "  terraform-state (State + etcd 스냅샷)\n"
+        "  cnpg-backups (PG 16 Base/WAL)\n"
+        "  velero-backups · loki-chunks",
+        "seaweedfs", icon_size=26, title_size=12.2, sub_size=10.8,
+    )
+
+    d.block_card(
+        1200, 444, 336, 152,
+        "HAProxy (:6443/:80) & CNCF Zot (:5000)",
+        "• HAProxy: K8s API HA + Gateway LB\n"
+        "• Zot v2.1.2: 사설 OCI 이미지 레지스트리\n"
+        "  (빌드 결과물 캐싱 · Trivy CVE 스캔)",
+        "haproxy", icon_size=26, title_size=12.2, sub_size=10.8,
+    )
+
+    d.block_card(
+        1200, 616, 336, 202,
+        "Operator CLI (Makefile · platform/arc)",
+        "• make arc-install (Controller + 3 Sets)\n"
+        "• make arc-status (Helm/Listener/Runner)\n"
+        "• 확장: ARC_REPOS=\"... New\" make arc-install\n"
+        "• 타 저장소 적용: runs-on: arc-noveler",
+        "terraform", icon_size=26, title_size=12.2, sub_size=10.8,
+    )
+
+    # ---------------- Orthogonal Arrows ----------------
+    # 1. GitHub Scale Set API -> arc-systems Listeners (HTTPS 443 Long-Poll)
+    d.arrow(
+        [(400, 420), (463, 420), (463, 245), (526, 245)],
+        weight=1.8,
+        label="HTTPS 443",
+        label_pos=(463, 332),
+    )
+    # 2. arc-systems -> arc-runners (Scale 0 -> 1..2)
+    d.arrow(
+        [(801, 324), (801, 362)],
+        weight=1.8,
+        label="Scale 0->1..2",
+        label_pos=(801, 343),
+    )
+    # 3. Ephemeral Runner -> GitHub Actions (Logs & Status)
+    d.arrow(
+        [(538, 560), (463, 560), (463, 520), (400, 520)],
+        weight=1.6,
+        dashed=True,
+        label="Log / Status",
+        label_pos=(463, 540),
+    )
+    # 4. Ephemeral Runner / Operator -> SeaweedFS assets-storage (S3 Put/Get)
+    d.arrow(
+        [(1064, 545), (1138, 545), (1138, 255), (1200, 255)],
+        weight=1.8,
+        label="S3 Put/Get",
+        label_pos=(1138, 398),
+    )
+    # 5. Operator CLI -> K8s Control Plane / ARC (Helm Deploy)
+    d.arrow(
+        [(1200, 725), (1076, 725)],
+        weight=1.6,
+        dashed=True,
+        label="Helm / K8s",
+        label_pos=(1138, 725),
+    )
+
+    d.footer(
+        "실증(2026-11-30): Run #46334107538 (vol1_Infra) 12s success · arc-vol1-infra-runner-bgptz @ macprod-wk-3 · Docker 29.10.1 DinD · 완료 후 0개 회수 · 여유 10,679 MiB"
+    )
+    d.flush("slide-07")
+    return fid
+
+
 def main() -> int:
     if not FIGCRAFT_CLI.exists():
         print(f"ERROR: figcraft-cli not found at {FIGCRAFT_CLI}", file=sys.stderr)
@@ -1289,6 +1499,7 @@ def main() -> int:
             ("slide-04-ops-lifecycle-and-demos", build_slide_04(mcp, icons)),
             ("slide-05-tech-stack-roles-infra-core", build_slide_05(mcp, icons)),
             ("slide-06-tech-stack-roles-platform-app", build_slide_06(mcp, icons)),
+            ("slide-07-github-arc-and-s3-architecture", build_slide_07(mcp, icons)),
         ]
 
         figcraft_path = "docs/diagrams/vol1-infra-handover.figcraft"

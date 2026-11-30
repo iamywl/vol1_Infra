@@ -635,11 +635,36 @@ case "$cmd" in
       fi
     done < <(vm_names)
     ;;
+  sync-resources)
+    if [[ "$HYPERVISOR" != "libvirt" ]]; then
+      echo "[vm-ctl] sync-resources is only supported for libvirt." >&2
+      exit 1
+    fi
+    while IFS=$' ' read -r vm mem_mib cpu_cnt; do
+      if vm_is_running "$vm"; then
+        echo "[vm-ctl] WARN: $vm is running; stop VMs first before sync-resources" >&2
+        continue
+      fi
+      mem_kb=$(( mem_mib * 1024 ))
+      vctl_virsh setmaxmem "$vm" "${mem_kb}KiB" --config >/dev/null 2>&1 || true
+      vctl_virsh setmem "$vm" "${mem_kb}KiB" --config >/dev/null
+      vctl_virsh setmaxmem "$vm" "${mem_kb}KiB" --config >/dev/null
+      vctl_virsh setvcpus "$vm" "$cpu_cnt" --config --maximum >/dev/null 2>&1 || true
+      vctl_virsh setvcpus "$vm" "$cpu_cnt" --config >/dev/null 2>&1 || true
+      echo "[vm-ctl] $vm -> ${cpu_cnt} vCPU, ${mem_mib} MiB (${mem_kb} KiB) configured"
+    done < <(python3 - "$CLUSTER_CONFIG" <<'PY'
+import sys, yaml
+cfg = yaml.safe_load(open(sys.argv[1]))
+for n in cfg["nodes"]:
+    print(n["name"], n["memory"], n["cpu"])
+PY
+)
+    ;;
   doctor)
     if [[ "$HYPERVISOR" == "libvirt" ]]; then
       echo "=== Prod-in-Ubuntu (KVM / libvirt) Prerequisite Check ==="
       echo "CPU:        $(lscpu | awk -F: '/Model name/{gsub(/^ +/,"",$2); print $2; exit}') ($(nproc) cores)"
-      echo "RAM:        $(free -h | awk '/^Mem:/{print $2}') (25.5 GiB allocated for 7 VMs)"
+      echo "RAM:        $(free -h | awk '/^Mem:/{print $2}') (26.5 GiB allocated for 7 VMs)"
       echo "Disk avail: $(df -h / | awk 'NR==2{print $4}')"
       echo "OS:         $(. /etc/os-release && echo "$PRETTY_NAME") ($(uname -m))"
       missing=0
@@ -715,7 +740,7 @@ case "$cmd" in
     exec ssh -F "$SSH_CERT_DIR/config" "$vm" "$@"
     ;;
   *)
-    echo "Usage: $0 {doctor|ensure-network|ensure-base-image|create-vm <vm>|destroy-vm <vm>|start-vm <vm>|stop-vm [--force] <vm>|ensure-vm <vm> <user> <pass> <key>|start-all|stop-all|status|sync-ips|ssh-cert [ttl]|ssh-config|ssh <vm> [cmd...]}"
+    echo "Usage: $0 {doctor|ensure-network|ensure-base-image|create-vm <vm>|destroy-vm <vm>|start-vm <vm>|stop-vm [--force] <vm>|ensure-vm <vm> <user> <pass> <key>|start-all|stop-all|status|sync-ips|sync-resources|ssh-cert [ttl]|ssh-config|ssh <vm> [cmd...]}"
     exit 1
     ;;
 esac

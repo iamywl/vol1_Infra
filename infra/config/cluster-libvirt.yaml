@@ -50,12 +50,12 @@ versions:
   vault_image: "hashicorp/vault:1.18.3"
   haproxy_image: "haproxy:3.0-alpine"
 
-# Sized for 31 GiB host RAM + KSM (total VM allocation: 14 vCPU / 25.5 GiB RAM / 235 GB sparse NVMe)
+# Sized for 31 GiB host RAM + KSM (total VM allocation: 14 vCPU / 26.5 GiB RAM / 235 GB sparse NVMe)
 nodes:
   - name: macprod-ops
     role: ops
     cpu: 2
-    memory: 3072
+    memory: 2560
     disk_gb: 35
     ip: 192.168.67.10
     mac: "52:54:00:67:00:10"
@@ -63,7 +63,7 @@ nodes:
     role: control_plane
     bootstrap: true
     cpu: 2
-    memory: 2560
+    memory: 3840
     disk_gb: 30
     ip: 192.168.67.11
     mac: "52:54:00:67:00:11"
@@ -71,7 +71,7 @@ nodes:
     role: control_plane
     bootstrap: false
     cpu: 2
-    memory: 2560
+    memory: 3840
     disk_gb: 30
     ip: 192.168.67.12
     mac: "52:54:00:67:00:12"
@@ -79,28 +79,28 @@ nodes:
     role: control_plane
     bootstrap: false
     cpu: 2
-    memory: 2560
+    memory: 3840
     disk_gb: 30
     ip: 192.168.67.13
     mac: "52:54:00:67:00:13"
   - name: macprod-wk-1
     role: worker
     cpu: 2
-    memory: 5120
+    memory: 4352
     disk_gb: 40
     ip: 192.168.67.21
     mac: "52:54:00:67:00:21"
   - name: macprod-wk-2
     role: worker
     cpu: 2
-    memory: 5120
+    memory: 4352
     disk_gb: 40
     ip: 192.168.67.22
     mac: "52:54:00:67:00:22"
   - name: macprod-wk-3
     role: worker
     cpu: 2
-    memory: 5120
+    memory: 4352
     disk_gb: 40
     ip: 192.168.67.23
     mac: "52:54:00:67:00:23"

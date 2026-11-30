@@ -46,9 +46,9 @@ fi
 
 vctl_virsh() {
   if [[ -w /var/run/libvirt/libvirt-sock ]] || id -nG 2>/dev/null | grep -qw libvirt; then
-    virsh -c "$LV_URI" "$@"
+    virsh -c "$LV_URI" "$@" </dev/null
   else
-    sudo virsh -c "$LV_URI" "$@"
+    sudo virsh -c "$LV_URI" "$@" </dev/null
   fi
 }
 
@@ -380,7 +380,7 @@ PY
 )
   for _ in $(seq 1 90); do
     if [[ -f "$ssh_key" ]]; then
-      if ssh -i "$ssh_key" $SSH_OPTS -o BatchMode=yes "${ssh_user}@${ip}" "true" >/dev/null 2>&1; then
+      if ssh -n -i "$ssh_key" $SSH_OPTS -o BatchMode=yes "${ssh_user}@${ip}" "true" >/dev/null 2>&1; then
         return 0
       fi
     else
@@ -603,7 +603,7 @@ case "$cmd" in
       ops_ip="$(vm_ip macprod-ops || true)"
       if [[ -n "$ops_ip" ]] && [[ -f "$HOME/.ssh/macprod_ed25519" ]]; then
         echo "[vm-ctl] Gracefully flushing macprod-ops containers before VM stop..."
-        ssh -i "$HOME/.ssh/macprod_ed25519" $SSH_OPTS -o BatchMode=yes "admin@${ops_ip}" \
+        ssh -n -i "$HOME/.ssh/macprod_ed25519" $SSH_OPTS -o BatchMode=yes "admin@${ops_ip}" \
           "sudo docker compose -f /opt/macprod/docker-compose.yml stop -t 25 >/dev/null 2>&1 || true" || true
       fi
       stop_vm "macprod-ops"

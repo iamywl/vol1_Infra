@@ -109,6 +109,7 @@ KUBECONFIG=.kube/config kubectl -n argocd get applications
 | **안전 종료 (작업 마감)** | `make stop` | Worker/CP VM 먼저 정지 후 `macprod-ops` Docker Compose를 25초 유예로 Flush 종료하고 마지막에 `macprod-ops` 정지 |
 | **재기동 & IP 드리프트 복구** | `make reconcile` | 7대 부팅 & SSH 대기 → IP 인벤토리 갱신 → `/etc/hosts`, `chrony makestep 1.0 -1` 시각 보정, HAProxy, Vault HCL·K8s Auth, API SAN, `Zot certs.d`, `.kube/config`, `CoreDNS`, `Cilium`, Vault Auto-Unseal, SeaweedFS `.sdx` 치유, `/readyz` 대기, `05-configure-ssh-ca.yml` 동기화 |
 | **전체 환경 파기** | `make destroy` | Layer-1 Terraform으로 `macprod-*` 7개 VM 삭제 및 `.runtime`, `.kube` 정리 |
+| **GitHub ARC 배포·점검** | `make arc-install` / `make arc-status` | `arc-systems` 컨트롤러 및 3개 저장소(`vol1_Infra`, `K_startup`, `NOVELER`) Scale Set(`minRunners=0`, `dind`) 설치 및 상태 조회 |
 
 ---
 
@@ -210,6 +211,7 @@ OPS_IP=$(cat .runtime/vm-ips/macprod-ops.ip)
 * `cnpg-backups`: `CloudNativePG` `order-db` Basebackup 및 Barman WAL 아카이브
 * `velero-backups`: `Velero` (`Kopia`) 네임스페이스 및 `local-path` PVC 스냅샷
 * `loki-chunks`: Loki 오브젝트 스토리지 확장용 버킷 (+ Filer `/assets/`로 `gatewayapi-plugin-linux-arm64` 캐싱 겸용)
+* `assets-storage`: Git LFS 대체용 대용량 바이너리·미디어 에셋 전용 버킷
 
 ---
 

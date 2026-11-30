@@ -70,6 +70,10 @@ make ssh VM=macprod-wk-1
 make stop           # K8s VM 먼저 정지 -> ops Flush -> 안전 종료
 make reconcile      # Mac 재부팅·절전 후 DHCP IP·chrony 시계·Vault Unseal·S3·SSH CA 복구 멱등 치유
 make destroy        # macprod-* VM 및 로컬 런타임 상태 삭제
+
+# 7) GitHub Actions Runner Controller (ARC)
+make arc-install    # ARC 컨트롤러 + vol1_Infra / K_startup / NOVELER Scale Set 설치 (minRunners=0)
+make arc-status     # ARC 컨트롤러/리스너/에페메럴 러너 상태 확인
 ```
 
 ---
@@ -88,6 +92,20 @@ make destroy        # macprod-* VM 및 로컬 런타임 상태 삭제
 
 ---
 
-## 5. 아카이브
+## 5. GitHub ARC Self-Hosted Runner & S3 Assets (`x86_64` Ubuntu K8s)
+
+GitHub Actions 유료 분(특히 `macos-latest` 10× 배수)과 Git LFS 스토리지 상한을 우회하기 위해 `ubuntu` K8s 클러스터에 ARC(`gha-runner-scale-set-controller` / `gha-runner-scale-set` `v0.15.1`, `dind` 모드)와 SeaweedFS S3 버킷(`assets-storage`)을 함께 운영한다.
+
+* **등록된 Scale Set (`minRunners: 0`, `maxRunners: 2`)**:
+  * `arc-vol1-infra` → `iamywl/vol1_Infra` ([.github/workflows/arc-ci-verify.yml](./.github/workflows/arc-ci-verify.yml) 실증 완료: `arc-vol1-infra-runner-bgptz`, `macprod-wk-3`, `Docker 29.10.1 DinD`)
+  * `arc-k-startup` → `iamywl/K_startup`
+  * `arc-noveler` → `iamywl/NOVELER`
+* **워크플로 전환 방법 (1줄 변경)**: 각 저장소의 `.github/workflows/*.yml`에서 `runs-on: ubuntu-22.04` 또는 `ubuntu-latest`를 해당 Scale Set 이름으로 바꾼다 (예: `runs-on: arc-noveler`, `runs-on: arc-k-startup`).
+* **추가 저장소 확장**: `ARC_REPOS="vol1_Infra K_startup NOVELER <NewRepo>" make arc-install` (런타임 토큰은 `gh auth token`에서 `arc-runners/github-arc-pat` K8s `Secret`으로만 주입하며 Git에는 절대 커밋하지 않는다).
+* **대용량 에셋 (`Git LFS` 대체)**: `macprod-ops` SeaweedFS S3(`http://<OPS_IP>:8333`)의 `assets-storage` 버킷에 바이너리·PDF·GLB 등을 분리 저장한다.
+
+---
+
+## 6. 아카이브
 
 * **v1 통합 제안서 (4개 레포 통합 + LearingGCP 하이브리드)**: [archive/v1-integration-proposal/README.md](./archive/v1-integration-proposal/README.md)
